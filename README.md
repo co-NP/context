@@ -1,0 +1,48 @@
+# Context
+
+A project-oriented workspace manager for macOS. Group the applications,
+files, folders, and web pages you use for a project into a workspace, then
+reopen them all with one click.
+
+> **Vibe coded with Claude.** This app was built through conversation with
+> [Claude](https://claude.ai) in Claude Code, working from a product
+> specification: Claude wrote the code, tests, and icon; I directed the
+> design, reviewed the results, and made the product decisions.
+
+## Requirements
+
+- macOS 15 or later (provisional minimum)
+- Xcode 16 or later. The scripts use `/Applications/Xcode.app` through
+  `DEVELOPER_DIR`, so `xcode-select` can stay pointed at the Command Line Tools.
+
+## Build, test, run
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+
+swift test                          # unit and integration tests
+scripts/build-app.sh                # sandboxed build/Context.app (release)
+open build/Context.app
+
+# Development: unsandboxed, with a throwaway database and sample workspaces
+CONTEXT_DATABASE_PATH=/tmp/context-dev.sqlite swift run Context --seed-sample-data
+```
+
+You can also open `Package.swift` in Xcode.
+
+The sandboxed app stores its database in
+`~/Library/Containers/com.example.Context/Data/Library/Application Support/Context/`.
+Change the placeholder bundle identifier in `Support/Info.plist` before
+distributing.
+
+## Layout
+
+| Target | Contents | Depends on |
+|---|---|---|
+| `ContextDomain` | Models, validation | Foundation |
+| `ContextApplication` | Repository protocols, use cases, activation plan and engine | Domain |
+| `ContextInfrastructure` | SQLite store and migrations, bookmarks, NSWorkspace activators, export | Domain, Application |
+| `ContextApp` | SwiftUI app: store, views, commands, settings | all |
+
+The domain and application layers do not import AppKit or SwiftUI. The
+activation engine is tested with fake activators.
