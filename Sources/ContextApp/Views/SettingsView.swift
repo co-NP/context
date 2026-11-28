@@ -10,9 +10,20 @@ struct SettingsView: View {
     private var confirmBeforeActivation = false
     @AppStorage(Preferences.maxConcurrentOperationsKey)
     private var maxConcurrentOperations = ActivationPolicy.default.maxConcurrentOperations
+    @Environment(AppSettings.self) private var settings
 
     var body: some View {
+        @Bindable var settings = settings
         Form {
+            Section {
+                Toggle("Show Context in the menu bar", isOn: $settings.showMenuBarIcon)
+            } header: {
+                Text("General")
+            } footer: {
+                Text("While the menu bar item is shown, Context keeps running after you close its window.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             Section("Activation") {
                 Toggle("Show the plan before activating", isOn: $confirmBeforeActivation)
                 Picker("Optional resources", selection: $optionalResources) {

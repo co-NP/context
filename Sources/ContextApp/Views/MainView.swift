@@ -3,6 +3,7 @@ import ContextDomain
 
 struct MainView: View {
     @Environment(WorkspaceStore.self) private var store
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         @Bindable var store = store
@@ -35,6 +36,24 @@ struct MainView: View {
             }
         }
         .searchable(text: $store.searchText, placement: .sidebar, prompt: "Search Workspaces")
+        .overlay(alignment: .top) {
+            if store.isShowingPalette {
+                ZStack(alignment: .top) {
+                    Color.black.opacity(0.15)
+                        .ignoresSafeArea()
+                        .onTapGesture { store.isShowingPalette = false }
+                        .accessibilityHidden(true)
+                    CommandPaletteView()
+                        .padding(.top, 72)
+                }
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.12), value: store.isShowingPalette)
+        .onAppear {
+            let openWindow = self.openWindow
+            MainWindow.open = { openWindow(id: MainWindow.id) }
+        }
         .task {
             await store.load()
             #if DEBUG

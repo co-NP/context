@@ -77,6 +77,7 @@ final class WorkspaceStore {
     var pendingDeletion: Workspace?
     var isAddingURL = false
     var isShowingSnapshots = false
+    var isShowingPalette = false
     var importReview: ImportReview?
     private(set) var snapshots: [WorkspaceSnapshot] = []
 
@@ -126,6 +127,24 @@ final class WorkspaceStore {
         case .active: return visible.filter { !$0.isPinned && !$0.isArchived }
         case .archived: return visible.filter(\.isArchived)
         }
+    }
+
+    /// SR-002: unarchived workspaces, most recently activated first.
+    func recentWorkspaces(limit: Int = 5, excludingPinned: Bool = false) -> [Workspace] {
+        Array(
+            workspaces
+                .filter { !$0.isArchived && $0.lastActivatedAt != nil && !(excludingPinned && $0.isPinned) }
+                .sorted { ($0.lastActivatedAt ?? .distantPast) > ($1.lastActivatedAt ?? .distantPast) }
+                .prefix(limit)
+        )
+    }
+
+    var pinnedWorkspaces: [Workspace] {
+        workspaces.filter { $0.isPinned && !$0.isArchived }
+    }
+
+    var activeWorkspaces: [Workspace] {
+        workspaces.filter { !$0.isArchived }
     }
 
     /// Files and folders Context can no longer reach, which relinking can fix.
@@ -457,6 +476,22 @@ final class WorkspaceStore {
         if record.workspaceID == selectedWorkspaceID {
             latestActivation = record
             await refreshStatus()
+        }
+    }
+
+    // MARK: Command palette
+
+    /// True while a sheet or dialog is up, when the palette should not open.
+    var isPresentingModal: Bool {
+        editor != nil || activationSession != nil || reportToShow != nil || pendingDeletion != nil
+            || isAddingURL || isShowingSnapshots || importReview != nil
+    }
+
+    func toggleCommandPalette() {
+        if isShowingPalette {
+            isShowingPalette = false
+        } else if !isPresentingModal {
+            isShowingPalette = true
         }
     }
 

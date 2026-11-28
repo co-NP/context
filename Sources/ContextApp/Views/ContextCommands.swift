@@ -19,6 +19,9 @@ struct ContextCommands: Commands {
 
         CommandMenu("Workspace") {
             let workspace = store.selectedWorkspace
+            Button("Command Palette…") { store.toggleCommandPalette() }
+                .keyboardShortcut("k")
+            Divider()
             Button("Activate") { store.beginActivation() }
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(workspace == nil || store.activationSession != nil)

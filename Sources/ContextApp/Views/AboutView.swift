@@ -102,6 +102,7 @@ struct AboutView: View {
     // MARK: Information
 
     private static let shortcuts: [(keys: String, action: String)] = [
+        ("⌘K", "Command palette"),
         ("⌘N", "New workspace"),
         ("⇧⌘I", "Import a workspace"),
         ("⌘↩", "Activate the selected workspace"),

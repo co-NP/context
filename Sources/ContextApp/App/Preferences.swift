@@ -1,5 +1,17 @@
 import Foundation
+import Observation
 import ContextDomain
+
+/// Settings that scenes bind to directly. Binding a scene such as
+/// `MenuBarExtra(isInserted:)` to `@AppStorage` in the `App` makes SwiftUI
+/// rebuild the menus endlessly, so the value lives here and is saved on change.
+@MainActor
+@Observable
+final class AppSettings {
+    var showMenuBarIcon = Preferences.showMenuBarIcon {
+        didSet { UserDefaults.standard.set(showMenuBarIcon, forKey: Preferences.showMenuBarIconKey) }
+    }
+}
 
 /// Basic preferences (§14). Stored in UserDefaults; read at activation time.
 enum Preferences {
@@ -7,6 +19,12 @@ enum Preferences {
     static let confirmBeforeActivationKey = "activation.confirmBeforeActivation"
     static let maxConcurrentOperationsKey = "activation.maxConcurrentOperations"
     static let concurrencyRange = 1...6
+    static let showMenuBarIconKey = "general.showMenuBarIcon"
+
+    /// On by default (§14).
+    static var showMenuBarIcon: Bool {
+        UserDefaults.standard.object(forKey: showMenuBarIconKey) as? Bool ?? true
+    }
 
     static var confirmBeforeActivation: Bool {
         UserDefaults.standard.bool(forKey: confirmBeforeActivationKey)

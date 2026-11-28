@@ -13,11 +13,17 @@ reopen them all with one click.
 
 ![Context main window with a research workspace](docs/screenshots/main.png)
 
-| Activation report | Snapshots |
+| Command palette (⌘K) | Activation report |
 |---|---|
-| ![Activation report listing each resource and its result](docs/screenshots/activation.png) | ![Snapshots of a workspace with restore actions](docs/screenshots/snapshots.png) |
-| **Importing a workspace** | **Relinking moved files** |
-| ![Import review showing items that need relinking](docs/screenshots/import.png) | ![Workspace with a relink banner for missing files](docs/screenshots/relink.png) |
+| ![Command palette with recent workspaces and commands](docs/screenshots/palette.png) | ![Activation report listing each resource and its result](docs/screenshots/activation.png) |
+
+| Snapshots | Importing a workspace |
+|---|---|
+| ![Snapshots of a workspace with restore actions](docs/screenshots/snapshots.png) | ![Import review showing items that need relinking](docs/screenshots/import.png) |
+
+| Relinking moved files | |
+|---|---|
+| ![Workspace with a relink banner for missing files](docs/screenshots/relink.png) | |
 
 <details>
 <summary>Dark mode</summary>
@@ -29,6 +35,8 @@ reopen them all with one click.
 ## Features
 
 - **Workspaces** for each project: applications, files, folders, and web pages, in the order you want.
+- **Command palette** (⌘K) to find and activate workspaces or run any command from the keyboard.
+- **Menu bar item** with pinned and recent workspaces, so you can switch without opening the main window.
 - **One-click activation** that opens everything, a few items at a time, and reports anything it could not open.
 - **Snapshots** of a workspace's resource list, with undoable restore.
 - **Import and export** of workspace definitions, with relinking for files that moved or came from another Mac.

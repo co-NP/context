@@ -69,6 +69,13 @@ enum ScreenshotCapture {
         capture(window, as: "snapshots", in: directory)
         store.isShowingSnapshots = false
 
+        // Command palette.
+        store.isShowingPalette = true
+        await pause()
+        capture(window, as: "palette", in: directory)
+        store.isShowingPalette = false
+        await pause(0.4)
+
         // Import review, then the relink banner after importing.
         if let file = try? writeDemoExport() {
             await store.prepareImport(from: file)
