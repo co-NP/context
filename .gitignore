@@ -4,3 +4,6 @@
 build/
 DerivedData/
 *.xcuserstate
+
+# Product specification: kept out of the repository
+Context_Product_Specification.md
