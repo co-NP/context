@@ -46,3 +46,7 @@ distributing.
 
 The domain and application layers do not import AppKit or SwiftUI. The
 activation engine is tested with fake activators.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
