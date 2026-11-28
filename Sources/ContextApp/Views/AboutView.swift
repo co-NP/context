@@ -103,6 +103,7 @@ struct AboutView: View {
 
     private static let shortcuts: [(keys: String, action: String)] = [
         ("⌘N", "New workspace"),
+        ("⇧⌘I", "Import a workspace"),
         ("⌘↩", "Activate the selected workspace"),
         ("⌘E", "Edit workspace"),
         ("⌘D", "Duplicate workspace"),

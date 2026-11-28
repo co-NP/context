@@ -9,6 +9,31 @@ reopen them all with one click.
 > specification: Claude wrote the code, tests, and icon; I directed the
 > design, reviewed the results, and made the product decisions.
 
+## Screenshots
+
+![Context main window with a research workspace](docs/screenshots/main.png)
+
+| Activation report | Snapshots |
+|---|---|
+| ![Activation report listing each resource and its result](docs/screenshots/activation.png) | ![Snapshots of a workspace with restore actions](docs/screenshots/snapshots.png) |
+| **Importing a workspace** | **Relinking moved files** |
+| ![Import review showing items that need relinking](docs/screenshots/import.png) | ![Workspace with a relink banner for missing files](docs/screenshots/relink.png) |
+
+<details>
+<summary>Dark mode</summary>
+
+![Context main window in dark mode](docs/screenshots/main-dark.png)
+
+</details>
+
+## Features
+
+- **Workspaces** for each project: applications, files, folders, and web pages, in the order you want.
+- **One-click activation** that opens everything, a few items at a time, and reports anything it could not open.
+- **Snapshots** of a workspace's resource list, with undoable restore.
+- **Import and export** of workspace definitions, with relinking for files that moved or came from another Mac.
+- **Local and private**: no account, no network access, sandboxed, and no recording of your screen or documents.
+
 ## Requirements
 
 - macOS 15 or later (provisional minimum)
@@ -29,6 +54,15 @@ CONTEXT_DATABASE_PATH=/tmp/context-dev.sqlite swift run Context --seed-sample-da
 ```
 
 You can also open `Package.swift` in Xcode.
+
+To regenerate the screenshots (debug builds only; uses sample data and
+opens nothing on your Mac):
+
+```sh
+CONTEXT_DATABASE_PATH=/tmp/context-shots.sqlite \
+CONTEXT_CAPTURE_SCREENSHOTS=docs/screenshots \
+swift run Context --seed-sample-data
+```
 
 The sandboxed app stores its database in
 `~/Library/Containers/com.example.Context/Data/Library/Application Support/Context/`.

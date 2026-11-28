@@ -20,8 +20,11 @@ struct MainView: View {
                 } description: {
                     Text("A workspace collects the applications, files, folders, and web pages you use for one project.")
                 } actions: {
-                    Button("Create Workspace") { store.editor = .create }
-                        .buttonStyle(.borderedProminent)
+                    HStack {
+                        Button("Create Workspace") { store.editor = .create }
+                            .buttonStyle(.borderedProminent)
+                        Button("Import…") { store.importWorkspace() }
+                    }
                 }
             } else {
                 ContentUnavailableView(
@@ -32,7 +35,12 @@ struct MainView: View {
             }
         }
         .searchable(text: $store.searchText, placement: .sidebar, prompt: "Search Workspaces")
-        .task { await store.load() }
+        .task {
+            await store.load()
+            #if DEBUG
+            await ScreenshotCapture.run(store: store)
+            #endif
+        }
         .task(id: store.selectedWorkspaceID) { await store.loadSelection() }
         .sheet(item: $store.editor) { request in
             WorkspaceEditorView(request: request)
@@ -48,6 +56,9 @@ struct MainView: View {
         }
         .sheet(isPresented: $store.isShowingSnapshots) {
             SnapshotsView()
+        }
+        .sheet(item: $store.importReview) { review in
+            ImportReviewView(review: review)
         }
         .confirmationDialog(
             "Delete “\(store.pendingDeletion?.name ?? "")”?",

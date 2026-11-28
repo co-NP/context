@@ -11,6 +11,10 @@ struct WorkspaceDetailView: View {
         VStack(spacing: 0) {
             header
             Divider()
+            if !store.resourcesNeedingRelink.isEmpty {
+                relinkBanner
+                Divider()
+            }
             if store.resources.isEmpty {
                 emptyResources
             } else {
@@ -89,7 +93,8 @@ struct WorkspaceDetailView: View {
                     ResourceRow(
                         resource: resource,
                         availability: store.availability[resource.id],
-                        isRunning: isRunning(resource)
+                        isRunning: isRunning(resource),
+                        onRelink: { store.relink(resource) }
                     )
                     .tag(resource.id)
                 }
@@ -116,6 +121,9 @@ struct WorkspaceDetailView: View {
             if resource.canRevealInFinder {
                 Button("Show in Finder") { store.revealInFinder(resource) }
             }
+            if resource.isRelinkable {
+                Button("Relink…") { store.relink(resource) }
+            }
             Divider()
         }
         if !chosen.isEmpty {
@@ -137,6 +145,21 @@ struct WorkspaceDetailView: View {
                 Task { await store.removeResources(ids) }
             }
         }
+    }
+
+    private var relinkBanner: some View {
+        let count = store.resourcesNeedingRelink.count
+        return HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+                .accessibilityHidden(true)
+            Text("\(count) \(count == 1 ? "item" : "items") can’t be found. Relink to open \(count == 1 ? "it" : "them") again.")
+            Spacer()
+            Button("Relink from Folder…") { store.relinkFromFolder() }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+        .background(Color.orange.opacity(0.08))
     }
 
     private var emptyResources: some View {
@@ -203,6 +226,7 @@ private struct ResourceRow: View {
     let resource: WorkspaceResource
     let availability: ResourceAvailability?
     let isRunning: Bool
+    let onRelink: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
@@ -221,6 +245,10 @@ private struct ResourceRow: View {
             }
             if resource.mode != .required {
                 Tag(text: resource.mode.label, tint: .secondary)
+            }
+            if resource.isRelinkable, availability?.suggestsRelink == true {
+                Button("Relink…", action: onRelink)
+                    .controlSize(.small)
             }
             AvailabilityIndicator(availability: availability)
         }

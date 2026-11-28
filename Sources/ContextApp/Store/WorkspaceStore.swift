@@ -32,6 +32,28 @@ enum ResourcePickerKind {
     case application, files, folder
 }
 
+struct MessageError: LocalizedError {
+    let errorDescription: String?
+    init(_ message: String) { errorDescription = message }
+}
+
+/// A validated definition waiting for the user to confirm the import.
+struct ImportReview: Identifiable {
+    let id = UUID()
+    let sourceName: String
+    let workspace: Workspace
+    let resources: [WorkspaceResource]
+    let availability: [UUID: ResourceAvailability]
+
+    var relinkCount: Int {
+        resources.filter { availability[$0.id]?.suggestsRelink == true }.count
+    }
+
+    var notInstalledCount: Int {
+        resources.filter { availability[$0.id] == .applicationNotInstalled }.count
+    }
+}
+
 /// Presentation state for the main window. All persistence goes through
 /// the repository and service; this type holds no domain rules of its own.
 @MainActor
@@ -55,6 +77,7 @@ final class WorkspaceStore {
     var pendingDeletion: Workspace?
     var isAddingURL = false
     var isShowingSnapshots = false
+    var importReview: ImportReview?
     private(set) var snapshots: [WorkspaceSnapshot] = []
 
     let databasePath: String
@@ -103,6 +126,11 @@ final class WorkspaceStore {
         case .active: return visible.filter { !$0.isPinned && !$0.isArchived }
         case .archived: return visible.filter(\.isArchived)
         }
+    }
+
+    /// Files and folders Context can no longer reach, which relinking can fix.
+    var resourcesNeedingRelink: [WorkspaceResource] {
+        resources.filter { $0.isRelinkable && availability[$0.id]?.suggestsRelink == true }
     }
 
     var hasSearchResults: Bool {
@@ -496,6 +524,128 @@ final class WorkspaceStore {
             try await snapshotService.delete(snapshotID: snapshot.id)
         }
         await loadSnapshots()
+    }
+
+    // MARK: Import (IM-002, IM-003)
+
+    func importWorkspace() {
+        guard activationSession == nil else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Import"
+        panel.message = "Choose a workspace definition exported from Context."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task { await prepareImport(from: url) }
+    }
+
+    /// Validates the file and shows what will be imported; nothing is saved yet.
+    func prepareImport(from url: URL) async {
+        await attempt("Could not import the workspace") {
+            let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+            guard size <= WorkspaceExportCodec.maxImportSize else {
+                throw MessageError("This file is too large to be a Context workspace definition.")
+            }
+            let document = try WorkspaceExportCodec.decode(try Data(contentsOf: url))
+            let (workspace, resources) = WorkspaceExportCodec.makeWorkspace(from: document)
+            var availability: [UUID: ResourceAvailability] = [:]
+            for resource in resources {
+                availability[resource.id] = await activator.availability(of: resource)
+            }
+            importReview = ImportReview(
+                sourceName: url.lastPathComponent,
+                workspace: workspace,
+                resources: resources,
+                availability: availability
+            )
+        }
+    }
+
+    func confirmImport(_ review: ImportReview) async {
+        importReview = nil
+        await attempt("Could not import the workspace") {
+            let saved = try await service.createWorkspace(review.workspace, resources: review.resources)
+            try await reloadWorkspaces()
+            selectedWorkspaceID = saved.id
+        }
+    }
+
+    // MARK: Relinking (§11.2)
+
+    func relink(_ resource: WorkspaceResource) {
+        guard let (path, isFolder) = resource.relinkTarget else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = !isFolder
+        panel.canChooseDirectories = isFolder
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Relink"
+        panel.message = "Locate “\(resource.displayName)”. It was last at \((path as NSString).abbreviatingWithTildeInPath)."
+        let parent = URL(fileURLWithPath: path).deletingLastPathComponent()
+        if FileManager.default.fileExists(atPath: parent.path) { panel.directoryURL = parent }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task { await applyRelinks([resource.id: url]) }
+    }
+
+    /// Finds every missing file and folder inside one chosen folder.
+    func relinkFromFolder() {
+        let missing = resourcesNeedingRelink
+        guard !missing.isEmpty else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Search This Folder"
+        panel.message = "Choose a folder that contains the missing items. Context matches each one by the end of its previous path."
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+
+        // Hold access to the folder until the new bookmarks are made.
+        let didStart = folder.startAccessingSecurityScopedResource()
+        var matches: [UUID: URL] = [:]
+        for resource in missing {
+            guard let (path, isFolder) = resource.relinkTarget,
+                  let match = RelinkMatcher.match(lastKnownPath: path, isFolder: isFolder, in: folder)
+            else { continue }
+            matches[resource.id] = match
+        }
+        let unmatched = missing.filter { matches[$0.id] == nil }.map(\.displayName)
+
+        Task {
+            let relinked = await applyRelinks(matches)
+            if didStart { folder.stopAccessingSecurityScopedResource() }
+            var message = "Relinked \(relinked) of \(missing.count) \(missing.count == 1 ? "item" : "items")."
+            if !unmatched.isEmpty {
+                message += "\n\nNot found in “\(folder.lastPathComponent)”:\n" + unmatched.joined(separator: "\n")
+            }
+            alert = AlertMessage(title: "Relink from Folder", message: message)
+        }
+    }
+
+    /// Returns how many resources were relinked.
+    @discardableResult
+    private func applyRelinks(_ locations: [UUID: URL]) async -> Int {
+        guard !locations.isEmpty else { return 0 }
+        let factory = self.factory
+        let current = resources
+        let results: [(UUID, Result<WorkspaceResource, any Error>)] = await Task.detached {
+            current.compactMap { resource in
+                locations[resource.id].map { url in (resource.id, Result { try factory.relinked(resource, to: url) }) }
+            }
+        }.value
+
+        var updated = current
+        var failures: [String] = []
+        for (id, result) in results {
+            guard let index = updated.firstIndex(where: { $0.id == id }) else { continue }
+            switch result {
+            case .success(let resource): updated[index] = resource
+            case .failure(let error): failures.append("\(updated[index].displayName): \(error.localizedDescription)")
+            }
+        }
+        await saveResources(updated)
+        if !failures.isEmpty {
+            alert = AlertMessage(title: "Some items could not be relinked", message: failures.joined(separator: "\n"))
+        }
+        return results.count - failures.count
     }
 
     // MARK: Export

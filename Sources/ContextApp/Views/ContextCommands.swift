@@ -13,6 +13,8 @@ struct ContextCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Workspace") { store.editor = .create }
                 .keyboardShortcut("n")
+            Button("Import Workspace…") { store.importWorkspace() }
+                .keyboardShortcut("i", modifiers: [.command, .shift])
         }
 
         CommandMenu("Workspace") {
@@ -31,6 +33,8 @@ struct ContextCommands: Commands {
             Button("Add Web Page…") { store.isAddingURL = true }
                 .keyboardShortcut("l", modifiers: [.command, .shift])
                 .disabled(workspace == nil)
+            Button("Relink from Folder…") { store.relinkFromFolder() }
+                .disabled(store.resourcesNeedingRelink.isEmpty)
             Divider()
             Button("Snapshots…") { store.showSnapshots() }
                 .keyboardShortcut("s")

@@ -93,11 +93,29 @@ extension WorkspaceResource {
         }
     }
 
+    /// The last known location of a file or folder resource.
+    var relinkTarget: (path: String, isFolder: Bool)? {
+        switch target {
+        case .file(_, let path): (path, false)
+        case .folder(_, let path): (path, true)
+        case .application, .url, .integration: nil
+        }
+    }
+
+    var isRelinkable: Bool { relinkTarget != nil }
+
     var canRevealInFinder: Bool {
         switch target {
         case .application, .file, .folder: true
         case .url, .integration: false
         }
+    }
+}
+
+extension ResourceAvailability {
+    /// Problems that choosing the item again can fix.
+    var suggestsRelink: Bool {
+        self == .missing || self == .needsRelink || self == .permissionDenied
     }
 }
 

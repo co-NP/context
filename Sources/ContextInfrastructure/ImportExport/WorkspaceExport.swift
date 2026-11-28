@@ -112,6 +112,39 @@ public enum WorkspaceExportCodec {
         return document
     }
 
+    /// Largest definition Context will read; real ones are a few kilobytes.
+    public static let maxImportSize = 5 * 1024 * 1024
+
+    /// IM-002: a new workspace and resources with fresh identifiers, in the
+    /// document's order. Call `decode` first so the document is validated.
+    public static func makeWorkspace(
+        from document: WorkspaceExportDocument,
+        at date: Date = Date()
+    ) -> (workspace: Workspace, resources: [WorkspaceResource]) {
+        let icon = document.workspace.icon
+        let workspace = Workspace(
+            name: document.workspace.name,
+            description: document.workspace.description,
+            icon: (1...100).contains(icon.count) ? icon : Workspace.defaultIcon,
+            accentColor: document.workspace.accentColor,
+            category: document.workspace.category,
+            createdAt: date
+        )
+        let resources = document.resources.enumerated().map { index, resource in
+            WorkspaceResource(
+                workspaceID: workspace.id,
+                displayName: resource.displayName,
+                target: resource.target,
+                preferredApplicationBundleID: resource.preferredApplicationBundleID,
+                mode: resource.mode,
+                note: resource.note,
+                sortOrder: index,
+                createdAt: date
+            )
+        }
+        return (workspace, resources)
+    }
+
     private static func validate(_ resource: WorkspaceExportDocument.ExportedResource) throws {
         let name = resource.displayName
         func fail(_ reason: String) -> WorkspaceExportError { .invalidResource(name: name, reason: reason) }

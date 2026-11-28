@@ -18,7 +18,10 @@ enum AppEnvironment {
 
     static func makeStore() -> WorkspaceStore {
         let bookmarks = BookmarkService()
-        let activator = ActivatorRegistry.system(bookmarks: bookmarks)
+        var activator: any ResourceActivator = ActivatorRegistry.system(bookmarks: bookmarks)
+        #if DEBUG
+        if ScreenshotCapture.isEnabled { activator = DemoActivator() }
+        #endif
 
         let database: SQLiteStore
         var startupError: String?

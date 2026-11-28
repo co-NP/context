@@ -14,8 +14,11 @@ enum SampleData {
                           icon: "function", accentColor: "#0A84FF", category: "Research", isPinned: true),
                 [
                     ("TextEdit", .application(bundleID: "com.apple.TextEdit", lastKnownURL: nil), .required),
+                    ("Preview", .application(bundleID: "com.apple.Preview", lastKnownURL: nil), .required),
                     ("Graph coloring", .url(URL(string: "https://en.wikipedia.org/wiki/Graph_coloring")!), .required),
+                    ("arXiv: Combinatorics", .url(URL(string: "https://arxiv.org/list/math.CO/recent")!), .required),
                     ("Terminal", .application(bundleID: "com.apple.Terminal", lastKnownURL: nil), .optional),
+                    ("Calendar", .application(bundleID: "com.apple.iCal", lastKnownURL: nil), .manual),
                 ]
             ),
             (

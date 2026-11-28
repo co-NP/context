@@ -2,14 +2,18 @@ import Foundation
 import UniformTypeIdentifiers
 import ContextDomain
 
-public enum ResourceFactoryError: Error, LocalizedError {
+public enum ResourceFactoryError: Error, Equatable, LocalizedError {
     case notAFileURL
     case missingBundleIdentifier(String)
+    case notRelinkable
+    case wrongKind(expected: String)
 
     public var errorDescription: String? {
         switch self {
         case .notAFileURL: "Only files, folders, and applications can be added this way."
         case .missingBundleIdentifier(let name): "“\(name)” does not have a bundle identifier, so Context cannot launch it reliably."
+        case .notRelinkable: "Only files and folders can be relinked."
+        case .wrongKind(let expected): "Choose \(expected) to relink this item."
         }
     }
 }
@@ -46,6 +50,40 @@ public struct ResourceFactory: Sendable {
             target = .file(bookmark: try bookmarks.makeBookmark(for: url), lastKnownPath: url.path)
         }
         return WorkspaceResource(workspaceID: workspaceID, displayName: name, target: target, sortOrder: sortOrder)
+    }
+
+    /// Points a file or folder resource at a new location, keeping its
+    /// identity, mode, and note (§11.2).
+    public func relinked(_ resource: WorkspaceResource, to url: URL, at date: Date = Date()) throws -> WorkspaceResource {
+        guard url.isFileURL else { throw ResourceFactoryError.notAFileURL }
+        let didStart = url.startAccessingSecurityScopedResource()
+        defer { if didStart { url.stopAccessingSecurityScopedResource() } }
+
+        let values = try url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
+        let isFolder = values.isDirectory == true && values.isPackage != true
+
+        var updated = resource
+        let oldPath: String
+        switch resource.target {
+        case .file(_, let path):
+            guard !isFolder else { throw ResourceFactoryError.wrongKind(expected: "a file") }
+            updated.target = .file(bookmark: try bookmarks.makeBookmark(for: url), lastKnownPath: url.path)
+            oldPath = path
+        case .folder(_, let path):
+            guard isFolder else { throw ResourceFactoryError.wrongKind(expected: "a folder") }
+            updated.target = .folder(bookmark: try bookmarks.makeBookmark(for: url), lastKnownPath: url.path)
+            oldPath = path
+        case .application, .url, .integration:
+            throw ResourceFactoryError.notRelinkable
+        }
+
+        // Keep a custom name; follow the item's name if it was the default.
+        let oldName = (oldPath as NSString).lastPathComponent
+        if resource.displayName == oldName || resource.displayName == (oldName as NSString).deletingPathExtension {
+            updated.displayName = FileManager.default.displayName(atPath: url.path)
+        }
+        updated.updatedAt = date
+        return updated
     }
 
     public func makeURLResource(_ input: String, displayName: String? = nil, workspaceID: UUID, sortOrder: Int = 0) throws -> WorkspaceResource {
