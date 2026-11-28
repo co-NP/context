@@ -37,6 +37,12 @@ struct WorkspaceDetailView: View {
             ToolbarItemGroup {
                 addMenu
                 Button {
+                    store.showSnapshots()
+                } label: {
+                    Label("Snapshots", systemImage: "clock.arrow.circlepath")
+                }
+                .help("Snapshots (⌘S)")
+                Button {
                     store.editor = .edit(workspace)
                 } label: {
                     Label("Edit", systemImage: "pencil")

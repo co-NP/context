@@ -29,6 +29,70 @@ public struct WorkspaceSnapshot: Identifiable, Codable, Sendable, Hashable {
     }
 }
 
+extension WorkspaceSnapshot {
+    public static let maxNameLength = 120
+
+    /// CP-001: records the workspace's configured resources, in order.
+    public static func capture(
+        name: String,
+        workspaceID: UUID,
+        resources: [WorkspaceResource],
+        at date: Date = Date()
+    ) throws -> WorkspaceSnapshot {
+        let states = resources
+            .sorted { $0.sortOrder < $1.sortOrder }
+            .enumerated()
+            .map { index, resource in
+                SnapshotResourceState(
+                    resourceID: resource.id,
+                    displayName: resource.displayName,
+                    target: resource.target,
+                    mode: resource.mode,
+                    order: index,
+                    preferredApplicationBundleID: resource.preferredApplicationBundleID,
+                    note: resource.note
+                )
+            }
+        return WorkspaceSnapshot(
+            workspaceID: workspaceID,
+            name: try validatedName(name),
+            createdAt: date,
+            resourceStates: states
+        )
+    }
+
+    public static func validatedName(_ name: String) throws -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw ValidationError.emptyName }
+        guard trimmed.count <= maxNameLength else { throw ValidationError.nameTooLong(max: maxNameLength) }
+        return trimmed
+    }
+
+    /// The resource list this snapshot describes, ready to replace the
+    /// workspace's current list. Resource identifiers are kept where
+    /// possible so restored items match the ones they replace.
+    public func makeResources(at date: Date = Date()) -> [WorkspaceResource] {
+        var usedIDs: Set<UUID> = []
+        return resourceStates
+            .sorted { $0.order < $1.order }
+            .enumerated()
+            .map { index, state in
+                let id = state.resourceID.flatMap { usedIDs.insert($0).inserted ? $0 : nil } ?? UUID()
+                return WorkspaceResource(
+                    id: id,
+                    workspaceID: workspaceID,
+                    displayName: state.displayName,
+                    target: state.target,
+                    preferredApplicationBundleID: state.preferredApplicationBundleID,
+                    mode: state.mode,
+                    note: state.note,
+                    sortOrder: index,
+                    createdAt: date
+                )
+            }
+    }
+}
+
 public struct SnapshotResourceState: Identifiable, Codable, Sendable, Hashable {
     public let id: UUID
     public var resourceID: UUID?
@@ -37,6 +101,8 @@ public struct SnapshotResourceState: Identifiable, Codable, Sendable, Hashable {
     public var target: ResourceTarget
     public var mode: ActivationMode
     public var order: Int
+    public var preferredApplicationBundleID: String?
+    public var note: String?
 
     public var windowMetadata: WindowMetadata?
 
@@ -47,6 +113,8 @@ public struct SnapshotResourceState: Identifiable, Codable, Sendable, Hashable {
         target: ResourceTarget,
         mode: ActivationMode,
         order: Int,
+        preferredApplicationBundleID: String? = nil,
+        note: String? = nil,
         windowMetadata: WindowMetadata? = nil
     ) {
         self.id = id
@@ -55,6 +123,8 @@ public struct SnapshotResourceState: Identifiable, Codable, Sendable, Hashable {
         self.target = target
         self.mode = mode
         self.order = order
+        self.preferredApplicationBundleID = preferredApplicationBundleID
+        self.note = note
         self.windowMetadata = windowMetadata
     }
 }

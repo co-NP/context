@@ -39,3 +39,12 @@ public protocol ActivationHistoryRepository: Sendable {
     func latestActivation(workspaceID: UUID) async throws -> ActivationRecord?
     func activations(workspaceID: UUID, limit: Int) async throws -> [ActivationRecord]
 }
+
+public protocol SnapshotRepository: Sendable {
+    /// Newest first.
+    func fetchSnapshots(workspaceID: UUID) async throws -> [WorkspaceSnapshot]
+    func fetchSnapshot(id: UUID) async throws -> WorkspaceSnapshot?
+    /// Inserts the snapshot, or replaces the one with the same identifier.
+    func saveSnapshot(_ snapshot: WorkspaceSnapshot) async throws
+    func deleteSnapshot(id: UUID) async throws
+}

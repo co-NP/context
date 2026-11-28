@@ -32,6 +32,10 @@ struct ContextCommands: Commands {
                 .keyboardShortcut("l", modifiers: [.command, .shift])
                 .disabled(workspace == nil)
             Divider()
+            Button("Snapshots…") { store.showSnapshots() }
+                .keyboardShortcut("s")
+                .disabled(workspace == nil)
+            Divider()
             Button("Edit Workspace…") { if let workspace { store.editor = .edit(workspace) } }
                 .keyboardShortcut("e")
                 .disabled(workspace == nil)

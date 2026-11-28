@@ -106,6 +106,7 @@ struct AboutView: View {
         ("⌘↩", "Activate the selected workspace"),
         ("⌘E", "Edit workspace"),
         ("⌘D", "Duplicate workspace"),
+        ("⌘S", "Snapshots"),
         ("⇧⌘O", "Add files"),
         ("⇧⌘L", "Add a web page"),
         ("⌫", "Remove selected resources"),

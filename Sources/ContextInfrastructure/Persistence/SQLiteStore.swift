@@ -3,7 +3,7 @@ import ContextDomain
 import ContextApplication
 
 /// Local SQLite persistence for workspaces, resources, and activation history.
-public actor SQLiteStore: WorkspaceRepository, ActivationHistoryRepository {
+public actor SQLiteStore: WorkspaceRepository, ActivationHistoryRepository, SnapshotRepository {
     /// Activation records kept per workspace.
     public static let activationHistoryLimit = 50
 
@@ -204,6 +204,60 @@ public actor SQLiteStore: WorkspaceRepository, ActivationHistoryRepository {
                 results: try decoder.decode([ResourceActivationResult].self, from: row.blob(5))
             )
         }
+    }
+
+    // MARK: Snapshots
+
+    public func fetchSnapshots(workspaceID: UUID) throws -> [WorkspaceSnapshot] {
+        try db.query("""
+            SELECT id, workspace_id, name, created_at, schema_version, resource_states
+            FROM snapshots WHERE workspace_id = ? ORDER BY created_at DESC
+            """, [.uuid(workspaceID)]) { try snapshot($0) }
+    }
+
+    public func fetchSnapshot(id: UUID) throws -> WorkspaceSnapshot? {
+        try db.query("""
+            SELECT id, workspace_id, name, created_at, schema_version, resource_states
+            FROM snapshots WHERE id = ?
+            """, [.uuid(id)]) { try snapshot($0) }.first
+    }
+
+    public func saveSnapshot(_ snapshot: WorkspaceSnapshot) throws {
+        try db.run("""
+            INSERT INTO snapshots (id, workspace_id, name, created_at, schema_version, resource_states)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                name = excluded.name, created_at = excluded.created_at,
+                schema_version = excluded.schema_version, resource_states = excluded.resource_states
+            """, [
+                .uuid(snapshot.id), .uuid(snapshot.workspaceID), .text(snapshot.name), .date(snapshot.createdAt),
+                .integer(Int64(snapshot.schemaVersion)), .blob(try encoder.encode(snapshot.resourceStates)),
+            ])
+    }
+
+    public func deleteSnapshot(id: UUID) throws {
+        try db.run("DELETE FROM snapshots WHERE id = ?", [.uuid(id)])
+    }
+
+    private func snapshot(_ row: Row) throws -> WorkspaceSnapshot {
+        let version = row.int(4)
+        guard version <= WorkspaceSnapshot.currentSchemaVersion else {
+            throw RepositoryError.corruptRecord("snapshot uses a newer format (\(version))")
+        }
+        let states: [SnapshotResourceState]
+        do {
+            states = try decoder.decode([SnapshotResourceState].self, from: row.blob(5))
+        } catch {
+            throw RepositoryError.corruptRecord("snapshot contents: \(error.localizedDescription)")
+        }
+        return WorkspaceSnapshot(
+            id: try row.uuid(0),
+            workspaceID: try row.uuid(1),
+            name: row.text(2),
+            createdAt: row.date(3),
+            resourceStates: states,
+            schemaVersion: version
+        )
     }
 
     // MARK: Row mapping

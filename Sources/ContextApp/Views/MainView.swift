@@ -46,6 +46,9 @@ struct MainView: View {
         .sheet(isPresented: $store.isAddingURL) {
             AddURLView()
         }
+        .sheet(isPresented: $store.isShowingSnapshots) {
+            SnapshotsView()
+        }
         .confirmationDialog(
             "Delete “\(store.pendingDeletion?.name ?? "")”?",
             isPresented: Binding(
@@ -58,7 +61,7 @@ struct MainView: View {
                 Task { await store.delete(workspace) }
             }
         } message: { _ in
-            Text("Its resource list and activation history will be deleted. Your files and applications are not affected.")
+            Text("Its resource list, snapshots, and activation history will be deleted. Your files and applications are not affected.")
         }
         .alert(
             store.alert?.title ?? "",

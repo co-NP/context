@@ -54,17 +54,20 @@ final class WorkspaceStore {
     var reportToShow: ActivationRecord?
     var pendingDeletion: Workspace?
     var isAddingURL = false
+    var isShowingSnapshots = false
+    private(set) var snapshots: [WorkspaceSnapshot] = []
 
     let databasePath: String
 
-    @ObservationIgnored private let repository: any WorkspaceRepository & ActivationHistoryRepository
+    @ObservationIgnored private let repository: any WorkspaceRepository & ActivationHistoryRepository & SnapshotRepository
     @ObservationIgnored private let service: WorkspaceService
+    @ObservationIgnored private let snapshotService: SnapshotService
     @ObservationIgnored private let engine: ActivationEngine
     @ObservationIgnored private let activator: any ResourceActivator
     @ObservationIgnored private let factory: ResourceFactory
 
     init(
-        repository: any WorkspaceRepository & ActivationHistoryRepository,
+        repository: any WorkspaceRepository & ActivationHistoryRepository & SnapshotRepository,
         engine: ActivationEngine,
         activator: any ResourceActivator,
         factory: ResourceFactory,
@@ -73,6 +76,7 @@ final class WorkspaceStore {
     ) {
         self.repository = repository
         self.service = WorkspaceService(repository: repository)
+        self.snapshotService = SnapshotService(workspaces: repository, snapshots: repository)
         self.engine = engine
         self.activator = activator
         self.factory = factory
@@ -122,6 +126,7 @@ final class WorkspaceStore {
     }
 
     func loadSelection() async {
+        snapshots = []
         guard let id = selectedWorkspaceID else {
             resources = []
             availability = [:]
@@ -425,6 +430,72 @@ final class WorkspaceStore {
             latestActivation = record
             await refreshStatus()
         }
+    }
+
+    // MARK: Snapshots
+
+    func showSnapshots() {
+        guard selectedWorkspace != nil, activationSession == nil else { return }
+        isShowingSnapshots = true
+    }
+
+    func loadSnapshots() async {
+        guard let id = selectedWorkspaceID else { snapshots = []; return }
+        await attempt("Could not load snapshots") {
+            let loaded = try await snapshotService.snapshots(workspaceID: id)
+            if selectedWorkspaceID == id { snapshots = loaded }
+        }
+    }
+
+    /// CP-001. Returns an error message, or nil on success.
+    func saveSnapshot(named name: String) async -> String? {
+        guard let id = selectedWorkspaceID else { return nil }
+        do {
+            try await snapshotService.capture(workspaceID: id, name: name)
+            await loadSnapshots()
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    /// CP-002.
+    func updateSnapshot(_ snapshot: WorkspaceSnapshot) async {
+        await attempt("Could not update the snapshot") {
+            try await snapshotService.update(snapshotID: snapshot.id)
+        }
+        await loadSnapshots()
+    }
+
+    /// Returns an error message, or nil on success.
+    func renameSnapshot(_ snapshot: WorkspaceSnapshot, to name: String) async -> String? {
+        do {
+            try await snapshotService.rename(snapshotID: snapshot.id, to: name)
+            await loadSnapshots()
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    /// CP-005. The current resources are saved as a snapshot first.
+    func restoreSnapshot(_ snapshot: WorkspaceSnapshot) async {
+        await attempt("Could not restore the snapshot") {
+            let result = try await snapshotService.restore(snapshotID: snapshot.id)
+            if selectedWorkspaceID == snapshot.workspaceID {
+                resources = result.resources
+                resourceCounts[snapshot.workspaceID] = result.resources.count
+            }
+        }
+        await loadSnapshots()
+        await refreshStatus()
+    }
+
+    func deleteSnapshot(_ snapshot: WorkspaceSnapshot) async {
+        await attempt("Could not delete the snapshot") {
+            try await snapshotService.delete(snapshotID: snapshot.id)
+        }
+        await loadSnapshots()
     }
 
     // MARK: Export
