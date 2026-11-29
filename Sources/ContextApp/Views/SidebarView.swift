@@ -36,7 +36,11 @@ struct SidebarView: View {
         if !items.isEmpty || section == .active {
             Section(title) {
                 ForEach(items) { workspace in
-                    WorkspaceSidebarRow(workspace: workspace, resourceCount: store.resourceCounts[workspace.id] ?? 0)
+                    WorkspaceSidebarRow(
+                        workspace: workspace,
+                        resourceCount: store.resourceCounts[workspace.id] ?? 0,
+                        isDefault: store.defaultWorkspaceID == workspace.id
+                    )
                         .tag(workspace.id)
                         .contextMenu { menu(for: workspace) }
                 }
@@ -49,6 +53,7 @@ struct SidebarView: View {
     @ViewBuilder
     private func menu(for workspace: Workspace) -> some View {
         Button("Activate") { store.beginActivation(of: workspace) }
+        Button("Close Workspace…") { store.pendingClose = workspace }
         Button("Edit…") { store.editor = .edit(workspace) }
         Divider()
         if !workspace.isArchived {
@@ -56,8 +61,16 @@ struct SidebarView: View {
                 Task { await store.setPinned(!workspace.isPinned, for: workspace) }
             }
         }
+        Button(store.defaultWorkspaceID == workspace.id ? "Clear Default Workspace" : "Set as Default Workspace") {
+            store.defaultWorkspaceID = store.defaultWorkspaceID == workspace.id ? nil : workspace.id
+        }
         Button("Duplicate") { Task { await store.duplicate(workspace) } }
+        Button("Save as Template…") { store.pendingTemplateSource = workspace }
+        Divider()
+        Button("Share…") { Task { await store.share(workspace) } }
         Button("Export…") { Task { await store.export(workspace) } }
+        Button("Copy Activation Link") { store.copyActivationLink(for: workspace) }
+        Divider()
         Button(workspace.isArchived ? "Unarchive" : "Archive") {
             Task { await store.setArchived(!workspace.isArchived, for: workspace) }
         }
@@ -69,11 +82,19 @@ struct SidebarView: View {
 private struct WorkspaceSidebarRow: View {
     let workspace: Workspace
     let resourceCount: Int
+    let isDefault: Bool
 
     var body: some View {
         HStack(spacing: 8) {
             WorkspaceBadge(workspace: workspace, size: 22)
             Text(workspace.name).lineLimit(1)
+            if isDefault {
+                Image(systemName: "star.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.yellow)
+                    .help("Default workspace")
+                    .accessibilityLabel("Default workspace")
+            }
             Spacer(minLength: 4)
             if resourceCount > 0 {
                 Text("\(resourceCount)")

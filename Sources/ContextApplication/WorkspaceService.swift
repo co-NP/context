@@ -12,16 +12,21 @@ public struct WorkspaceService: Sendable {
     }
 
     /// WS-001. The new workspace is placed after existing ones.
-    public func createWorkspace(_ draft: Workspace, resources: [WorkspaceResource] = []) async throws -> Workspace {
+    public func createWorkspace(
+        _ draft: Workspace,
+        groups: [ResourceGroup] = [],
+        resources: [WorkspaceResource] = []
+    ) async throws -> Workspace {
         var workspace = try draft.validated()
         let timestamp = now()
         workspace.sortOrder = try await repository.nextWorkspaceSortOrder()
         workspace.createdAt = timestamp
         workspace.updatedAt = timestamp
-        guard resources.allSatisfy({ $0.workspaceID == workspace.id }) else {
-            throw RepositoryError.mismatchedWorkspace
-        }
-        try await repository.insertWorkspace(workspace, resources: resources.renumbered())
+        guard resources.allSatisfy({ $0.workspaceID == workspace.id }),
+              groups.allSatisfy({ $0.workspaceID == workspace.id })
+        else { throw RepositoryError.mismatchedWorkspace }
+        let ordered = ResourceOrdering.displayOrder(resources, groups: groups).renumbered()
+        try await repository.insertWorkspace(workspace, groups: groups.renumbered(), resources: ordered)
         return workspace
     }
 
@@ -44,6 +49,7 @@ public struct WorkspaceService: Sendable {
             throw RepositoryError.notFound
         }
         let resources = try await repository.fetchResources(workspaceID: id)
+        let groups = try await repository.fetchGroups(workspaceID: id)
         let timestamp = now()
         let copy = Workspace(
             name: Self.copyName(for: original.name),
@@ -54,10 +60,14 @@ public struct WorkspaceService: Sendable {
             sortOrder: try await repository.nextWorkspaceSortOrder(),
             createdAt: timestamp
         )
-        // Groups are not copied yet, so copied resources are ungrouped.
+        let groupMap = Dictionary(uniqueKeysWithValues: groups.map { ($0.id, UUID()) })
+        let copiedGroups = groups.map {
+            ResourceGroup(id: groupMap[$0.id]!, workspaceID: copy.id, title: $0.title, sortOrder: $0.sortOrder)
+        }
         let copiedResources = resources.map {
             WorkspaceResource(
                 workspaceID: copy.id,
+                groupID: $0.groupID.flatMap { groupMap[$0] },
                 displayName: $0.displayName,
                 target: $0.target,
                 preferredApplicationBundleID: $0.preferredApplicationBundleID,
@@ -67,7 +77,7 @@ public struct WorkspaceService: Sendable {
                 createdAt: timestamp
             )
         }
-        try await repository.insertWorkspace(copy, resources: copiedResources.renumbered())
+        try await repository.insertWorkspace(copy, groups: copiedGroups, resources: copiedResources.renumbered())
         return copy
     }
 
@@ -85,6 +95,25 @@ public struct WorkspaceService: Sendable {
         let ordered = resources.renumbered()
         try await repository.replaceResources(ordered, workspaceID: workspaceID)
         return ordered
+    }
+
+    /// RS-007: saves groups and resources together, in display order.
+    @discardableResult
+    public func replaceGroups(
+        _ groups: [ResourceGroup],
+        resources: [WorkspaceResource],
+        workspaceID: UUID
+    ) async throws -> (groups: [ResourceGroup], resources: [WorkspaceResource]) {
+        let orderedGroups = groups.renumbered()
+        let known = Set(orderedGroups.map(\.id))
+        let cleaned = resources.map { resource -> WorkspaceResource in
+            var copy = resource
+            if let group = copy.groupID, !known.contains(group) { copy.groupID = nil }
+            return copy
+        }
+        try await repository.replaceGroups(orderedGroups, workspaceID: workspaceID)
+        let ordered = try await replaceResources(ResourceOrdering.displayOrder(cleaned, groups: orderedGroups), workspaceID: workspaceID)
+        return (orderedGroups, ordered)
     }
 
     static func copyName(for name: String) -> String {

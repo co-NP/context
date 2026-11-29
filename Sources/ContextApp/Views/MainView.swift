@@ -1,8 +1,15 @@
 import SwiftUI
 import ContextDomain
+import ContextInfrastructure
 
 struct MainView: View {
     @Environment(WorkspaceStore.self) private var store
+    @Environment(ShortcutManager.self) private var shortcuts
+    @State private var templateName = ""
+
+    private var closeTitle: String {
+        "Close “\(store.pendingClose?.name ?? "")”?"
+    }
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -56,6 +63,8 @@ struct MainView: View {
         }
         .task {
             await store.load()
+            store.onWorkspaceDeleted = { [shortcuts] id in shortcuts.workspaceDeleted(id) }
+            shortcuts.start(existingWorkspaces: store.workspaces)
             #if DEBUG
             await ScreenshotCapture.run(store: store)
             #endif
@@ -78,6 +87,46 @@ struct MainView: View {
         }
         .sheet(item: $store.importReview) { review in
             ImportReviewView(review: review)
+        }
+        .sheet(isPresented: $store.isShowingHistory) {
+            ActivationHistoryView()
+        }
+        .sheet(item: $store.noteEditing) { resource in
+            ResourceNoteView(resource: resource)
+        }
+        .confirmationDialog(
+            closeTitle,
+            isPresented: Binding(get: { store.pendingClose != nil }, set: { if !$0 { store.pendingClose = nil } }),
+            presenting: store.pendingClose
+        ) { workspace in
+            Button("Hide Apps") { Task { await store.closeWorkspace(workspace, quit: false) } }
+            if ApplicationCloser.canQuitOtherApps {
+                Button("Quit Apps") { Task { await store.closeWorkspace(workspace, quit: true) } }
+            }
+        } message: { _ in
+            Text(ApplicationCloser.canQuitOtherApps
+                ? "Context asks the workspace’s running apps to hide or quit. Apps with unsaved work will ask you to save. Documents and web pages stay open."
+                : "Context hides the workspace’s running apps. Documents and web pages stay open.")
+        }
+        .alert(
+            "Save as Template",
+            isPresented: Binding(get: { store.pendingTemplateSource != nil }, set: { if !$0 { store.pendingTemplateSource = nil } }),
+            presenting: store.pendingTemplateSource
+        ) { workspace in
+            TextField("Template name", text: $templateName)
+            Button("Save") {
+                Task {
+                    if let message = await store.saveAsTemplate(workspace, name: templateName) {
+                        store.alert = AlertMessage(title: "Could not save the template", message: message)
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("A template keeps the workspace’s resources, groups, and settings for new workspaces.")
+        }
+        .onChange(of: store.pendingTemplateSource) { _, workspace in
+            templateName = workspace?.name ?? ""
         }
         .confirmationDialog(
             "Delete “\(store.pendingDeletion?.name ?? "")”?",

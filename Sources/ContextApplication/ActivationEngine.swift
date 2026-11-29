@@ -33,6 +33,7 @@ public actor ActivationEngine {
 
     private let activator: any ResourceActivator
     private let history: (any ActivationHistoryRepository)?
+    private let windows: (any WindowLayoutService)?
     private let runningApplications: RunningApplications
     private var activeWorkspaces: Set<UUID> = []
     private let logger = Logger(subsystem: "Context", category: "Activation")
@@ -40,10 +41,12 @@ public actor ActivationEngine {
     public init(
         activator: any ResourceActivator,
         history: (any ActivationHistoryRepository)? = nil,
+        windows: (any WindowLayoutService)? = nil,
         runningApplications: @escaping RunningApplications = { [] }
     ) {
         self.activator = activator
         self.history = history
+        self.windows = windows
         self.runningApplications = runningApplications
     }
 
@@ -51,9 +54,12 @@ public actor ActivationEngine {
         activeWorkspaces.contains(workspaceID)
     }
 
+    /// Runs the plan. With `persist` false the record is returned but not
+    /// saved, for retries that are merged into an earlier record.
     @discardableResult
     public func run(
         _ plan: ActivationPlan,
+        persist: Bool = true,
         onEvent: @escaping @Sendable (ActivationEvent) async -> Void = { _ in }
     ) async throws -> ActivationRecord {
         guard !plan.needsConfirmation else { throw ActivationEngineError.unconfirmedPlan }
@@ -70,7 +76,11 @@ public actor ActivationEngine {
             runningApplicationBundleIDs: await runningApplications(),
             startedAt: startedAt
         )
-        let results = await Self.execute(plan.steps, activator: activator, context: context, onEvent: onEvent)
+        let results = await Self.execute(
+            plan.steps, activator: activator, context: context,
+            windows: plan.windowLayouts.isEmpty ? nil : windows.map { ($0, plan.windowLayouts) },
+            onEvent: onEvent
+        )
         let record = ActivationRecord(
             workspaceID: workspaceID,
             startedAt: startedAt,
@@ -79,7 +89,7 @@ public actor ActivationEngine {
             results: results
         )
 
-        if let history {
+        if persist, let history {
             do {
                 try await history.saveActivation(record)
             } catch {
@@ -100,6 +110,7 @@ public actor ActivationEngine {
         _ steps: [ActivationPlan.Step],
         activator: any ResourceActivator,
         context: ActivationContext,
+        windows: (service: any WindowLayoutService, layouts: [String: WindowMetadata])?,
         onEvent: @escaping @Sendable (ActivationEvent) async -> Void
     ) async -> [ResourceActivationResult] {
         let semaphore = AsyncSemaphore(limit: context.policy.maxConcurrentOperations)
@@ -132,7 +143,14 @@ public actor ActivationEngine {
                 let dependency = step.dependsOn.flatMap { gates[$0] }
                 group.addTask {
                     if let dependency { await dependency.wait() }
-                    let result = await perform(step.resource, activator: activator, context: context, onEvent: onEvent)
+                    var result = await perform(step.resource, activator: activator, context: context, onEvent: onEvent)
+                    if let windows, result.outcome.isSuccess,
+                       case .application(let bundleID, _) = step.resource.target,
+                       let metadata = windows.layouts[bundleID.lowercased()] {
+                        let placement = await windows.service.restore(metadata)
+                        result.windowOutcome = placement.outcome
+                        result.message = [result.message, placement.message].compactMap { $0 }.joined(separator: " ")
+                    }
                     await semaphore.release()
                     await gate.open()
                     await onEvent(.finished(result))

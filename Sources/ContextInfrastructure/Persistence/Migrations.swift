@@ -62,6 +62,14 @@ enum Migrations {
         );
         CREATE INDEX activation_records_by_workspace ON activation_records(workspace_id, started_at);
         """),
+        (2, """
+        CREATE TABLE templates (
+            id         TEXT PRIMARY KEY NOT NULL,
+            name       TEXT NOT NULL,
+            created_at REAL NOT NULL,
+            definition BLOB NOT NULL
+        );
+        """),
     ]
 
     static var latestVersion: Int { all.last?.version ?? 0 }

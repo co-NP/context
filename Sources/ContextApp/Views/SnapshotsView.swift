@@ -1,6 +1,7 @@
 import SwiftUI
 import ContextDomain
 import ContextApplication
+import ContextInfrastructure
 
 /// Save, update, rename, restore, and delete snapshots of the selected
 /// workspace's resource list (§6.3).
@@ -32,6 +33,7 @@ struct SnapshotsView: View {
     @State private var pending: PendingAction?
     @State private var renaming: WorkspaceSnapshot?
     @State private var renameText = ""
+    @State private var includeWindows = false
     @FocusState private var nameFocused: Bool
 
     var body: some View {
@@ -51,6 +53,10 @@ struct SnapshotsView: View {
                     .onSubmit(save)
                 Button("Save Snapshot", action: save)
                     .disabled(store.resources.isEmpty)
+            }
+            if AccessibilityWindowService.isTrusted {
+                Toggle("Include window positions of running apps", isOn: $includeWindows)
+                    .help("Used to restore window positions when activating, if turned on in Settings.")
             }
             if store.resources.isEmpty {
                 Text("Add resources to this workspace before saving a snapshot.")
@@ -125,7 +131,7 @@ struct SnapshotsView: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(snapshot.name)
-                Text("\(snapshot.createdAt, format: .dateTime.day().month().year().hour().minute()) · \(resourceCount(snapshot.resourceStates.count))")
+                Text("\(snapshot.createdAt, format: .dateTime.day().month().year().hour().minute()) · \(resourceCount(snapshot.resourceStates.count))\(snapshot.windowLayouts.isEmpty ? "" : " · window positions")")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -191,7 +197,7 @@ struct SnapshotsView: View {
         let chosen = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let finalName = chosen.isEmpty ? defaultName : chosen
         Task {
-            if let message = await store.saveSnapshot(named: finalName) {
+            if let message = await store.saveSnapshot(named: finalName, includeWindows: includeWindows) {
                 errorMessage = message
             } else {
                 errorMessage = nil

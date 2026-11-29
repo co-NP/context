@@ -45,6 +45,25 @@ public struct BookmarkService: Sendable {
         return .found(url)
     }
 
+    /// A fresh bookmark when the stored one is stale but still finds the
+    /// item, for example after it was moved or renamed. Nil otherwise.
+    public func refreshed(_ bookmark: Data) -> (bookmark: Data, path: String)? {
+        var isStale = false
+        guard let url = (try? URL(
+            resolvingBookmarkData: bookmark, options: [.withSecurityScope, .withoutUI],
+            relativeTo: nil, bookmarkDataIsStale: &isStale
+        )) ?? (try? URL(
+            resolvingBookmarkData: bookmark, options: [.withoutUI],
+            relativeTo: nil, bookmarkDataIsStale: &isStale
+        )), isStale, !isInTrash(url) else { return nil }
+        let didStart = url.startAccessingSecurityScopedResource()
+        defer { if didStart { url.stopAccessingSecurityScopedResource() } }
+        guard FileManager.default.fileExists(atPath: url.path),
+              let fresh = try? makeBookmark(for: url)
+        else { return nil }
+        return (fresh, url.path)
+    }
+
     private func resolve(_ bookmark: Data) -> URL? {
         // Stale bookmarks still resolve to the right item. Refreshing them is
         // part of the relink flow (Milestone 4).

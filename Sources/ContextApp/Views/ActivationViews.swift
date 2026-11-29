@@ -12,13 +12,18 @@ struct ActivationView: View {
             Text(title)
                 .font(.title3.weight(.semibold))
 
-            if session.plan.steps.isEmpty {
+            if session.rows.isEmpty {
                 Text("This workspace has no resources yet.")
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
+            } else if isConfirming {
                 List(session.plan.steps) { step in
-                    row(for: step)
+                    planRow(for: step)
+                }
+                .listStyle(.bordered)
+            } else {
+                List(session.rows) { row in
+                    progressRow(for: row)
                 }
                 .listStyle(.bordered)
             }
@@ -37,9 +42,21 @@ struct ActivationView: View {
         .interactiveDismissDisabled(session.isRunning)
     }
 
+    private var isConfirming: Bool {
+        switch session.phase {
+        case .preparing, .confirming: true
+        default: false
+        }
+    }
+
+    private var retryableIDs: Set<UUID> {
+        Set(session.record?.retryableResourceIDs ?? [])
+    }
+
     private var title: String {
         switch session.phase {
         case .preparing, .confirming: "Activate “\(session.workspace.name)”?"
+        case .running where session.isRetrying: "Retrying: \(session.workspace.name)"
         case .running: "Activating: \(session.workspace.name)"
         case .finished(let record): record.title
         case .failed: "Activation could not start"
@@ -52,7 +69,7 @@ struct ActivationView: View {
             let count = session.plannedOpenCount
             return ["Context will open \(count) \(count == 1 ? "resource" : "resources")."]
         case .running:
-            return ["Opening resources…"]
+            return [session.isRetrying ? "Retrying failed items…" : "Opening resources…"]
         case .finished(let record):
             return record.summaryLines
         case .failed(let message):
@@ -71,16 +88,20 @@ struct ActivationView: View {
         case .running:
             Button("Cancel") { session.cancel() }
                 .keyboardShortcut(.cancelAction)
-        case .finished, .failed:
+        case .finished:
+            if !retryableIDs.isEmpty {
+                Button("Retry Failed (\(retryableIDs.count))") { store.retry(retryableIDs, in: session) }
+            }
+            Button("Done") { store.dismissActivation() }
+                .keyboardShortcut(.defaultAction)
+        case .failed:
             Button("Done") { store.dismissActivation() }
                 .keyboardShortcut(.defaultAction)
         }
     }
 
     @ViewBuilder
-    private func row(for step: ActivationPlan.Step) -> some View {
-        switch session.phase {
-        case .preparing, .confirming:
+    private func planRow(for step: ActivationPlan.Step) -> some View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 planIcon(for: step).frame(width: 16)
                 VStack(alignment: .leading, spacing: 2) {
@@ -98,24 +119,34 @@ struct ActivationView: View {
                         .toggleStyle(.checkbox)
                 }
             }
-        case .running, .finished, .failed:
-            switch session.state(for: step.id) {
-            case .pending:
-                HStack(spacing: 8) {
-                    Image(systemName: "circle").foregroundStyle(.tertiary).frame(width: 16)
-                    Text(step.resource.displayName).foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder
+    private func progressRow(for row: ActivationSession.Row) -> some View {
+        switch session.state(for: row.id) {
+        case .pending:
+            HStack(spacing: 8) {
+                Image(systemName: "circle").foregroundStyle(.tertiary).frame(width: 16)
+                Text(row.name).foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(row.name), waiting")
+        case .running:
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small).frame(width: 16)
+                Text(row.name)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(row.name), opening")
+        case .done(let result):
+            HStack {
+                OutcomeRow(name: row.name, outcome: result.outcome, message: result.message)
+                Spacer()
+                if session.record != nil, retryableIDs.contains(row.id) {
+                    Button("Retry") { store.retry([row.id], in: session) }
+                        .controlSize(.small)
+                        .accessibilityLabel("Retry \(row.name)")
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("\(step.resource.displayName), waiting")
-            case .running:
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small).frame(width: 16)
-                    Text(step.resource.displayName)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("\(step.resource.displayName), opening")
-            case .done(let result):
-                OutcomeRow(name: step.resource.displayName, outcome: result.outcome, message: result.message)
             }
         }
     }
@@ -146,6 +177,7 @@ struct ActivationView: View {
 /// The stored report for a past activation (HI-003).
 struct ActivationReportView: View {
     let record: ActivationRecord
+    @Environment(WorkspaceStore.self) private var store
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -164,6 +196,11 @@ struct ActivationReportView: View {
             }
             HStack {
                 Spacer()
+                if !record.retryableResourceIDs.isEmpty {
+                    Button("Retry Failed (\(record.retryableResourceIDs.count))") {
+                        store.retryFromReport(record)
+                    }
+                }
                 Button("Done") { dismiss() }
                     .keyboardShortcut(.defaultAction)
             }

@@ -86,6 +86,24 @@ public struct ResourceFactory: Sendable {
         return updated
     }
 
+    /// The resource with a refreshed bookmark and path if its bookmark was
+    /// stale; nil when nothing needs to change.
+    public func refreshingBookmark(of resource: WorkspaceResource, at date: Date = Date()) -> WorkspaceResource? {
+        var updated = resource
+        switch resource.target {
+        case .file(let bookmark, _):
+            guard let fresh = bookmarks.refreshed(bookmark) else { return nil }
+            updated.target = .file(bookmark: fresh.bookmark, lastKnownPath: fresh.path)
+        case .folder(let bookmark, _):
+            guard let fresh = bookmarks.refreshed(bookmark) else { return nil }
+            updated.target = .folder(bookmark: fresh.bookmark, lastKnownPath: fresh.path)
+        case .application, .url, .integration:
+            return nil
+        }
+        updated.updatedAt = date
+        return updated
+    }
+
     public func makeURLResource(_ input: String, displayName: String? = nil, workspaceID: UUID, sortOrder: Int = 0) throws -> WorkspaceResource {
         let url = try WebURL.parse(input)
         let trimmedName = displayName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

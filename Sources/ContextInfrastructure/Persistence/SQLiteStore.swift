@@ -3,7 +3,7 @@ import ContextDomain
 import ContextApplication
 
 /// Local SQLite persistence for workspaces, resources, and activation history.
-public actor SQLiteStore: WorkspaceRepository, ActivationHistoryRepository, SnapshotRepository {
+public actor SQLiteStore: WorkspaceRepository, ActivationHistoryRepository, SnapshotRepository, TemplateRepository {
     /// Activation records kept per workspace.
     public static let activationHistoryLimit = 50
 
@@ -41,15 +41,18 @@ public actor SQLiteStore: WorkspaceRepository, ActivationHistoryRepository, Snap
         try db.query("SELECT \(Self.workspaceColumns) FROM workspaces WHERE id = ?", [.uuid(id)], Self.workspace).first
     }
 
-    public func insertWorkspace(_ workspace: Workspace, resources: [WorkspaceResource]) throws {
-        guard resources.allSatisfy({ $0.workspaceID == workspace.id }) else {
-            throw RepositoryError.mismatchedWorkspace
-        }
+    public func insertWorkspace(_ workspace: Workspace, groups: [ResourceGroup], resources: [WorkspaceResource]) throws {
+        guard resources.allSatisfy({ $0.workspaceID == workspace.id }),
+              groups.allSatisfy({ $0.workspaceID == workspace.id })
+        else { throw RepositoryError.mismatchedWorkspace }
         try db.transaction {
             try db.run("""
                 INSERT INTO workspaces (\(Self.workspaceColumns))
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, Self.values(for: workspace))
+            for group in groups {
+                try upsertGroup(group)
+            }
             for resource in resources {
                 try upsertResource(resource)
             }
@@ -145,6 +148,60 @@ public actor SQLiteStore: WorkspaceRepository, ActivationHistoryRepository, Snap
         return Dictionary(rows, uniquingKeysWith: { first, _ in first })
     }
 
+    // MARK: Groups
+
+    public func fetchGroups(workspaceID: UUID) throws -> [ResourceGroup] {
+        try db.query(
+            "SELECT id, workspace_id, title, sort_order FROM resource_groups WHERE workspace_id = ? ORDER BY sort_order",
+            [.uuid(workspaceID)]
+        ) { row in
+            ResourceGroup(id: try row.uuid(0), workspaceID: try row.uuid(1), title: row.text(2), sortOrder: row.int(3))
+        }
+    }
+
+    public func replaceGroups(_ groups: [ResourceGroup], workspaceID: UUID) throws {
+        guard groups.allSatisfy({ $0.workspaceID == workspaceID }) else {
+            throw RepositoryError.mismatchedWorkspace
+        }
+        try db.transaction {
+            let keep = Set(groups.map(\.id.uuidString))
+            let existing = try db.query("SELECT id FROM resource_groups WHERE workspace_id = ?", [.uuid(workspaceID)]) { $0.text(0) }
+            for id in existing where !keep.contains(id) {
+                // Resources in a removed group become ungrouped (ON DELETE SET NULL).
+                try db.run("DELETE FROM resource_groups WHERE id = ?", [.text(id)])
+            }
+            for group in groups {
+                try upsertGroup(group)
+            }
+        }
+    }
+
+    private func upsertGroup(_ group: ResourceGroup) throws {
+        try db.run("""
+            INSERT INTO resource_groups (id, workspace_id, title, sort_order) VALUES (?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET title = excluded.title, sort_order = excluded.sort_order
+            """, [.uuid(group.id), .uuid(group.workspaceID), .text(group.title), .integer(Int64(group.sortOrder))])
+    }
+
+    // MARK: Templates
+
+    public func fetchTemplates() throws -> [WorkspaceTemplate] {
+        try db.query("SELECT id, name, created_at, definition FROM templates ORDER BY name COLLATE NOCASE") { row in
+            WorkspaceTemplate(id: try row.uuid(0), name: row.text(1), createdAt: row.date(2), definition: row.blob(3))
+        }
+    }
+
+    public func saveTemplate(_ template: WorkspaceTemplate) throws {
+        try db.run("""
+            INSERT INTO templates (id, name, created_at, definition) VALUES (?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET name = excluded.name, definition = excluded.definition
+            """, [.uuid(template.id), .text(template.name), .date(template.createdAt), .blob(template.definition)])
+    }
+
+    public func deleteTemplate(id: UUID) throws {
+        try db.run("DELETE FROM templates WHERE id = ?", [.uuid(id)])
+    }
+
     private func upsertResource(_ resource: WorkspaceResource) throws {
         try db.run("""
             INSERT INTO resources (id, workspace_id, group_id, display_name, target, preferred_app, mode, note,
@@ -169,6 +226,8 @@ public actor SQLiteStore: WorkspaceRepository, ActivationHistoryRepository, Snap
             try db.run("""
                 INSERT INTO activation_records (id, workspace_id, started_at, completed_at, status, results)
                 VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    completed_at = excluded.completed_at, status = excluded.status, results = excluded.results
                 """, [
                     .uuid(record.id), .uuid(record.workspaceID), .date(record.startedAt),
                     .date(record.completedAt), .text(record.status.rawValue), .blob(try encoder.encode(record.results)),

@@ -23,6 +23,8 @@ public struct WorkspaceExportDocument: Codable, Sendable, Equatable {
         public var preferredApplicationBundleID: String?
         public var mode: ActivationMode
         public var note: String?
+        /// RS-007: the title of the resource's group, if any.
+        public var group: String?
     }
 
     public var format: String
@@ -30,6 +32,8 @@ public struct WorkspaceExportDocument: Codable, Sendable, Equatable {
     public var exportedAt: Date
     public var workspace: ExportedWorkspace
     public var resources: [ExportedResource]
+    /// Group titles in order. Optional, so older definitions still read.
+    public var groups: [String]?
 }
 
 public enum WorkspaceExportError: Error, Equatable, LocalizedError {
@@ -53,7 +57,13 @@ public enum WorkspaceExportError: Error, Equatable, LocalizedError {
 }
 
 public enum WorkspaceExportCodec {
-    public static func encode(_ workspace: Workspace, resources: [WorkspaceResource], exportedAt: Date = Date()) throws -> Data {
+    public static func encode(
+        _ workspace: Workspace,
+        resources: [WorkspaceResource],
+        groups: [ResourceGroup] = [],
+        exportedAt: Date = Date()
+    ) throws -> Data {
+        let titles = Dictionary(uniqueKeysWithValues: groups.map { ($0.id, $0.title) })
         let document = WorkspaceExportDocument(
             format: WorkspaceExportDocument.formatIdentifier,
             formatVersion: WorkspaceExportDocument.currentVersion,
@@ -71,9 +81,11 @@ public enum WorkspaceExportCodec {
                     target: $0.target,
                     preferredApplicationBundleID: $0.preferredApplicationBundleID,
                     mode: $0.mode,
-                    note: $0.note
+                    note: $0.note,
+                    group: $0.groupID.flatMap { titles[$0] }
                 )
-            }
+            },
+            groups: groups.isEmpty ? nil : groups.sorted { $0.sortOrder < $1.sortOrder }.map(\.title)
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -120,7 +132,7 @@ public enum WorkspaceExportCodec {
     public static func makeWorkspace(
         from document: WorkspaceExportDocument,
         at date: Date = Date()
-    ) -> (workspace: Workspace, resources: [WorkspaceResource]) {
+    ) -> (workspace: Workspace, groups: [ResourceGroup], resources: [WorkspaceResource]) {
         let icon = document.workspace.icon
         let workspace = Workspace(
             name: document.workspace.name,
@@ -130,9 +142,18 @@ public enum WorkspaceExportCodec {
             category: document.workspace.category,
             createdAt: date
         )
+        var groupTitles = document.groups ?? []
+        for title in document.resources.compactMap(\.group) where !groupTitles.contains(title) {
+            groupTitles.append(title)
+        }
+        let groups = groupTitles.enumerated().map { index, title in
+            ResourceGroup(workspaceID: workspace.id, title: title, sortOrder: index)
+        }
+        let groupIDs = Dictionary(groups.map { ($0.title, $0.id) }, uniquingKeysWith: { first, _ in first })
         let resources = document.resources.enumerated().map { index, resource in
             WorkspaceResource(
                 workspaceID: workspace.id,
+                groupID: resource.group.flatMap { groupIDs[$0] },
                 displayName: resource.displayName,
                 target: resource.target,
                 preferredApplicationBundleID: resource.preferredApplicationBundleID,
@@ -142,7 +163,7 @@ public enum WorkspaceExportCodec {
                 createdAt: date
             )
         }
-        return (workspace, resources)
+        return (workspace, groups, resources)
     }
 
     private static func validate(_ resource: WorkspaceExportDocument.ExportedResource) throws {

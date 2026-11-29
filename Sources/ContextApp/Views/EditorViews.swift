@@ -4,6 +4,7 @@ import ContextDomain
 struct WorkspaceEditorView: View {
     let request: EditorRequest
     @Environment(WorkspaceStore.self) private var store
+    @Environment(ShortcutManager.self) private var shortcuts
     @Environment(\.dismiss) private var dismiss
     @State private var draft: WorkspaceDraft
     @State private var errorMessage: String?
@@ -50,6 +51,21 @@ struct WorkspaceEditorView: View {
                         }
                     }
                 }
+                Section {
+                    if case .edit(let workspace) = request {
+                        LabeledContent("Activate from any app") {
+                            ShortcutRecorder(
+                                shortcut: shortcuts.workspaceShortcuts[workspace.id],
+                                isUnavailable: shortcuts.isUnavailable(workspaceID: workspace.id)
+                            ) { shortcuts.set($0, forWorkspace: workspace) }
+                        }
+                    } else {
+                        Text("You can give this workspace a shortcut after creating it.")
+                            .foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("Global Shortcut")
+                }
                 Section("Color") {
                     HStack(spacing: 10) {
                         swatch(nil, name: "Default")
@@ -77,7 +93,7 @@ struct WorkspaceEditorView: View {
             }
             .padding(20)
         }
-        .frame(width: 500, height: 540)
+        .frame(width: 500, height: 620)
     }
 
     private func swatch(_ hex: String?, name: String) -> some View {

@@ -108,6 +108,24 @@ public struct ActivationRecord: Identifiable, Codable, Sendable, Hashable {
         self.results = results
     }
 
+    /// Resources a retry could help: those that failed or were unavailable.
+    public var retryableResourceIDs: [UUID] {
+        results.filter { $0.outcome == .failed || $0.outcome == .unavailable }.map(\.resourceID)
+    }
+
+    /// AC-014: replaces the results of retried resources and recomputes the
+    /// status. A cancelled activation stays marked as cancelled.
+    public func merging(retried: [ResourceActivationResult], completedAt: Date = Date()) -> ActivationRecord {
+        let latest = Dictionary(retried.map { ($0.resourceID, $0) }, uniquingKeysWith: { _, last in last })
+        var copy = self
+        copy.results = results.map { latest[$0.resourceID] ?? $0 }
+        copy.completedAt = completedAt
+        if status != .cancelled {
+            copy.status = copy.results.contains(where: \.outcome.isProblem) ? .completedWithIssues : .completed
+        }
+        return copy
+    }
+
     public var openedCount: Int { results.filter(\.outcome.isSuccess).count }
     public var problemCount: Int { results.filter(\.outcome.isProblem).count }
     public var skippedCount: Int { results.filter { $0.outcome == .skipped }.count }

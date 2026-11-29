@@ -22,6 +22,9 @@ public struct ActivationPlan: Sendable {
     public let workspace: Workspace
     public let policy: ActivationPolicy
     public private(set) var steps: [Step]
+    /// AC-010: window positions to restore after applications open, keyed by
+    /// lowercased bundle identifier. Empty means no window restoration.
+    public var windowLayouts: [String: WindowMetadata] = [:]
 
     public init(workspace: Workspace, resources: [WorkspaceResource], policy: ActivationPolicy) {
         self.workspace = workspace

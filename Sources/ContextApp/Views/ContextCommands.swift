@@ -1,4 +1,5 @@
 import SwiftUI
+import ContextInfrastructure
 
 /// Menu bar commands and keyboard shortcuts for core actions.
 struct ContextCommands: Commands {
@@ -13,6 +14,14 @@ struct ContextCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Workspace") { store.editor = .create }
                 .keyboardShortcut("n")
+            Menu("New from Template") {
+                if store.templates.isEmpty {
+                    Text("No Templates")
+                }
+                ForEach(store.templates) { template in
+                    Button(template.name) { Task { await store.createWorkspace(from: template) } }
+                }
+            }
             Button("Import Workspace…") { store.importWorkspace() }
                 .keyboardShortcut("i", modifiers: [.command, .shift])
         }
@@ -25,6 +34,12 @@ struct ContextCommands: Commands {
             Button("Activate") { store.beginActivation() }
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(workspace == nil || store.activationSession != nil)
+            Button("Close Workspace…") { store.pendingClose = workspace }
+                .keyboardShortcut("w", modifiers: [.command, .option])
+                .disabled(workspace == nil)
+            Button("Activation History…") { store.showHistory() }
+                .keyboardShortcut("y")
+                .disabled(workspace == nil)
             Divider()
             Button("Add Application…") { store.chooseResources(.application) }
                 .disabled(workspace == nil)
@@ -49,12 +64,29 @@ struct ContextCommands: Commands {
             Button("Duplicate") { if let workspace { Task { await store.duplicate(workspace) } } }
                 .keyboardShortcut("d")
                 .disabled(workspace == nil)
+            Button("Save as Template…") { store.pendingTemplateSource = workspace }
+                .disabled(workspace == nil)
+            Button(workspace.map { store.defaultWorkspaceID == $0.id } == true ? "Clear Default Workspace" : "Set as Default Workspace") {
+                if let workspace {
+                    store.defaultWorkspaceID = store.defaultWorkspaceID == workspace.id ? nil : workspace.id
+                }
+            }
+            .disabled(workspace == nil)
+            Divider()
+            Button("Share…") { if let workspace { Task { await store.share(workspace) } } }
+                .disabled(workspace == nil)
             Button("Export…") { if let workspace { Task { await store.export(workspace) } } }
+                .disabled(workspace == nil)
+            Button("Copy Activation Link") { if let workspace { store.copyActivationLink(for: workspace) } }
                 .disabled(workspace == nil)
             Divider()
             Button("Delete Workspace…") { store.pendingDeletion = workspace }
                 .keyboardShortcut(.delete, modifiers: .command)
                 .disabled(workspace == nil)
+        }
+
+        CommandGroup(after: .help) {
+            Button("Export Diagnostics…") { Task { await store.exportDiagnostics() } }
         }
     }
 }

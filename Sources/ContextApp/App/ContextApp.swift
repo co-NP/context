@@ -1,16 +1,26 @@
 import AppKit
 import SwiftUI
+import ContextApplication
 
 @main
 struct ContextApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @State private var store = AppEnvironment.makeStore()
+    @State private var store: WorkspaceStore
+    @State private var shortcuts: ShortcutManager
     @State private var settings = AppSettings()
+
+    init() {
+        let store = AppEnvironment.makeStore()
+        LinkRouter.handler = { [weak store] url in store?.handle(url: url) }
+        _store = State(initialValue: store)
+        _shortcuts = State(initialValue: ShortcutManager(store: store))
+    }
 
     var body: some Scene {
         Window("Context", id: MainWindow.id) {
             MainView()
                 .environment(store)
+                .environment(shortcuts)
                 .frame(minWidth: 760, minHeight: 480)
         }
         .defaultSize(width: 980, height: 640)
@@ -18,7 +28,9 @@ struct ContextApp: App {
 
         Settings {
             SettingsView(databasePath: store.databasePath)
+                .environment(store)
                 .environment(settings)
+                .environment(shortcuts)
         }
 
         Window("About Context", id: AboutView.windowID) {
@@ -36,6 +48,12 @@ struct ContextApp: App {
         }
         .menuBarExtraStyle(.menu)
     }
+}
+
+/// Delivers contextapp:// links from AppKit to the store.
+@MainActor
+enum LinkRouter {
+    static var handler: ((URL) -> Void)?
 }
 
 /// Lets AppKit callbacks reopen the main window, which only SwiftUI can do.
@@ -60,6 +78,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// With the menu bar item shown, Context keeps running after its window closes.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         !Preferences.showMenuBarIcon
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls where url.scheme?.lowercased() == URLCommand.scheme {
+            LinkRouter.handler?(url)
+        }
     }
 
     /// Clicking the Dock icon with no windows open brings the main window back.

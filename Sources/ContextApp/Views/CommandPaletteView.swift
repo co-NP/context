@@ -24,6 +24,7 @@ struct PaletteItem: Identifiable {
 /// Keyboard-driven search over workspaces and commands (§7.7, SR-003–SR-005).
 struct CommandPaletteView: View {
     @Environment(WorkspaceStore.self) private var store
+    @Environment(ShortcutManager.self) private var shortcuts
     @Environment(\.openSettings) private var openSettings
     @Environment(\.openWindow) private var openWindow
     @State private var query = ""
@@ -219,7 +220,7 @@ struct CommandPaletteView: View {
             kind: .workspace(workspace),
             title: workspace.name,
             subtitle: details.joined(separator: " · "),
-            shortcut: nil,
+            shortcut: shortcuts.workspaceShortcuts[workspace.id]?.displayString,
             keywords: [workspace.description, "activate", "open", "switch"],
             perform: { [store] in
                 store.selectedWorkspaceID = workspace.id
@@ -250,11 +251,22 @@ struct CommandPaletteView: View {
         command("import", "Import Workspace…", symbol: "square.and.arrow.down", shortcut: "⇧⌘I", keywords: ["open", "json"]) {
             store.importWorkspace()
         }
+        for template in store.templates {
+            command("template-\(template.id)", "New from Template “\(template.name)”", symbol: "square.on.square.dashed", keywords: ["create", "template"]) {
+                Task { await store.createWorkspace(from: template) }
+            }
+        }
 
         if let workspace = selected {
             let context = "In “\(workspace.name)”"
             command("activate", "Activate “\(workspace.name)”", symbol: "play.fill", shortcut: "⌘↩", keywords: ["open", "launch", "start"]) {
                 store.beginActivation(of: workspace)
+            }
+            command("close", "Close “\(workspace.name)”…", symbol: "xmark.square", shortcut: "⌥⌘W", keywords: ["hide", "quit", "deactivate"]) {
+                store.pendingClose = workspace
+            }
+            command("history", "Activation History", symbol: "clock", shortcut: "⌘Y", subtitle: context, keywords: ["reports", "log", "past"]) {
+                store.showHistory()
             }
             command("add-app", "Add Application…", symbol: "plus.app", subtitle: context, keywords: ["resource", "launch"]) {
                 store.chooseResources(.application)
@@ -287,6 +299,19 @@ struct CommandPaletteView: View {
             command("duplicate", "Duplicate Workspace", symbol: "plus.square.on.square", shortcut: "⌘D", subtitle: context, keywords: ["copy"]) {
                 Task { await store.duplicate(workspace) }
             }
+            command("template-save", "Save as Template…", symbol: "square.on.square.dashed", subtitle: context, keywords: ["template", "reuse"]) {
+                store.pendingTemplateSource = workspace
+            }
+            command("share", "Share Workspace…", symbol: "square.and.arrow.up.on.square", subtitle: context, keywords: ["send", "airdrop", "mail"]) {
+                Task { await store.share(workspace) }
+            }
+            command("link", "Copy Activation Link", symbol: "link.badge.plus", subtitle: context, keywords: ["url", "shortcuts", "automation"]) {
+                store.copyActivationLink(for: workspace)
+            }
+            let isDefault = store.defaultWorkspaceID == workspace.id
+            command("default", isDefault ? "Clear Default Workspace" : "Set as Default Workspace", symbol: isDefault ? "star.slash" : "star", subtitle: context, keywords: ["startup", "launch"]) {
+                store.defaultWorkspaceID = isDefault ? nil : workspace.id
+            }
             command("export", "Export Workspace…", symbol: "square.and.arrow.up", subtitle: context, keywords: ["save", "json", "backup", "share"]) {
                 Task { await store.export(workspace) }
             }
@@ -303,6 +328,9 @@ struct CommandPaletteView: View {
         let openSettings = self.openSettings
         command("settings", "Settings…", symbol: "gearshape", shortcut: "⌘,", keywords: ["preferences", "options"]) {
             openSettings()
+        }
+        command("diagnostics", "Export Diagnostics…", symbol: "stethoscope", keywords: ["bug", "report", "problem", "support"]) {
+            Task { await store.exportDiagnostics() }
         }
         let openWindow = self.openWindow
         command("about", "About Context", symbol: "info.circle", keywords: ["version", "help", "privacy"]) {

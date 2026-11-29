@@ -12,7 +12,7 @@ struct ImportTests {
         let data = try WorkspaceExportCodec.encode(original, resources: resources)
 
         let document = try WorkspaceExportCodec.decode(data)
-        let (workspace, imported) = WorkspaceExportCodec.makeWorkspace(from: document)
+        let (workspace, _, imported) = WorkspaceExportCodec.makeWorkspace(from: document)
 
         #expect(workspace.id != original.id)
         #expect(workspace.name == "Paper")
@@ -31,7 +31,7 @@ struct ImportTests {
 
     @Test func oversizedIconFallsBackToDefault() throws {
         let data = try WorkspaceExportCodec.encode(Workspace(name: "W", icon: String(repeating: "x", count: 500)), resources: [])
-        let (workspace, _) = WorkspaceExportCodec.makeWorkspace(from: try WorkspaceExportCodec.decode(data))
+        let (workspace, _, _) = WorkspaceExportCodec.makeWorkspace(from: try WorkspaceExportCodec.decode(data))
         #expect(workspace.icon == Workspace.defaultIcon)
     }
 

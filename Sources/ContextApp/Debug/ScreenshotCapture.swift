@@ -42,8 +42,21 @@ enum ScreenshotCapture {
         }
         window.setFrame(NSRect(x: 80, y: 80, width: 1040, height: 660), display: true)
 
-        // Main window, light and dark.
+        // Main window, light and dark, with groups and a note.
         store.selectedWorkspaceID = store.workspaces.first?.id
+        await pause(0.6)
+        if store.groups.isEmpty {
+            _ = await store.addGroup(named: "Writing")
+            _ = await store.addGroup(named: "Reading")
+            let writing = store.groups.first { $0.title == "Writing" }?.id
+            let reading = store.groups.first { $0.title == "Reading" }?.id
+            let ids = { (names: [String]) in Set(store.resources.filter { names.contains($0.displayName) }.map(\.id)) }
+            await store.moveResources(ids(["TextEdit", "Preview"]), toGroup: writing)
+            await store.moveResources(ids(["Graph coloring", "arXiv: Combinatorics"]), toGroup: reading)
+            if let arxiv = store.resources.first(where: { $0.displayName == "arXiv: Combinatorics" }) {
+                await store.setNote("New submissions in combinatorics, checked weekly.", for: arxiv.id)
+            }
+        }
         for (name, appearance) in [("main", NSAppearance.Name.aqua), ("main-dark", .darkAqua)] {
             NSApp.appearance = NSAppearance(named: appearance)
             await pause()
@@ -60,6 +73,23 @@ enum ScreenshotCapture {
         await pause()
         capture(window, as: "activation", in: directory)
         store.dismissActivation()
+
+        // A report with an item that could not be opened, offering Retry.
+        if let admin = store.workspaces.first(where: { $0.name == "Department Administration" }) {
+            let previous = store.selectedWorkspaceID
+            store.selectedWorkspaceID = admin.id
+            await pause(0.5)
+            store.beginActivation(of: admin)
+            for _ in 0..<50 {
+                if case .finished = store.activationSession?.phase { break }
+                await pause(0.1)
+            }
+            await pause()
+            capture(window, as: "retry", in: directory)
+            store.dismissActivation()
+            store.selectedWorkspaceID = previous
+            await pause(0.5)
+        }
 
         // Snapshots.
         _ = await store.saveSnapshot(named: "First full draft")

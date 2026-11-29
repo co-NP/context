@@ -20,6 +20,41 @@ enum Preferences {
     static let maxConcurrentOperationsKey = "activation.maxConcurrentOperations"
     static let concurrencyRange = 1...6
     static let showMenuBarIconKey = "general.showMenuBarIcon"
+    static let restoreWindowsKey = "windows.restoreOnActivation"
+    static let launchBehaviorKey = "general.launchBehavior"
+    static let defaultWorkspaceIDKey = "general.defaultWorkspaceID"
+    static let allowLinkActivationKey = "links.allowActivationWithoutAsking"
+
+    enum LaunchBehavior: String, CaseIterable {
+        case showLastUsed
+        case activateDefault
+
+        var label: String {
+            switch self {
+            case .showLastUsed: "Show the last used workspace"
+            case .activateDefault: "Activate the default workspace"
+            }
+        }
+    }
+
+    static var launchBehavior: LaunchBehavior {
+        UserDefaults.standard.string(forKey: launchBehaviorKey).flatMap(LaunchBehavior.init(rawValue:)) ?? .showLastUsed
+    }
+
+    static var defaultWorkspaceID: UUID? {
+        get { UserDefaults.standard.string(forKey: defaultWorkspaceIDKey).flatMap(UUID.init(uuidString:)) }
+        set { UserDefaults.standard.set(newValue?.uuidString, forKey: defaultWorkspaceIDKey) }
+    }
+
+    /// Off by default: links from other apps show the plan first.
+    static var allowLinkActivation: Bool {
+        UserDefaults.standard.bool(forKey: allowLinkActivationKey)
+    }
+
+    /// AC-010: off by default; also needs Accessibility permission.
+    static var restoreWindows: Bool {
+        UserDefaults.standard.bool(forKey: restoreWindowsKey)
+    }
 
     /// On by default (§14).
     static var showMenuBarIcon: Bool {

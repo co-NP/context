@@ -164,6 +164,29 @@ public struct ResourceGroup: Identifiable, Codable, Sendable, Hashable {
     }
 }
 
+/// RS-007: resources are shown ungrouped first, then group by group.
+/// Saving them in this order keeps activation order the same as the list.
+public enum ResourceOrdering {
+    public static func displayOrder(_ resources: [WorkspaceResource], groups: [ResourceGroup]) -> [WorkspaceResource] {
+        let groupIDs = groups.sorted { $0.sortOrder < $1.sortOrder }.map(\.id)
+        let known = Set(groupIDs)
+        let ordered = resources.sorted { $0.sortOrder < $1.sortOrder }
+        let ungrouped = ordered.filter { $0.groupID.map { !known.contains($0) } ?? true }
+        let grouped = groupIDs.flatMap { id in ordered.filter { $0.groupID == id } }
+        return ungrouped + grouped
+    }
+}
+
+extension Array where Element == ResourceGroup {
+    public func renumbered() -> [ResourceGroup] {
+        enumerated().map { index, group in
+            var copy = group
+            copy.sortOrder = index
+            return copy
+        }
+    }
+}
+
 extension Array where Element == WorkspaceResource {
     /// Returns the resources with `sortOrder` matching their array position.
     public func renumbered() -> [WorkspaceResource] {

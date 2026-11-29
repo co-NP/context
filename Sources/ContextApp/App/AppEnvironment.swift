@@ -36,9 +36,11 @@ enum AppEnvironment {
             database = try! SQLiteStore.inMemory()
         }
 
+        let windows = AccessibilityWindowService()
         let engine = ActivationEngine(
             activator: activator,
             history: database,
+            windows: windows,
             runningApplications: { await SystemWorkspace.runningBundleIDs() }
         )
         return WorkspaceStore(
@@ -46,6 +48,7 @@ enum AppEnvironment {
             engine: engine,
             activator: activator,
             factory: ResourceFactory(bookmarks: bookmarks),
+            windows: windows,
             databasePath: databaseURL.path,
             startupError: startupError
         )

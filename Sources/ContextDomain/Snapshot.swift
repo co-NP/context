@@ -50,7 +50,8 @@ extension WorkspaceSnapshot {
                     mode: resource.mode,
                     order: index,
                     preferredApplicationBundleID: resource.preferredApplicationBundleID,
-                    note: resource.note
+                    note: resource.note,
+                    groupID: resource.groupID
                 )
             }
         return WorkspaceSnapshot(
@@ -68,10 +69,21 @@ extension WorkspaceSnapshot {
         return trimmed
     }
 
+    /// Window positions recorded for the snapshot's applications, keyed by
+    /// lowercased bundle identifier.
+    public var windowLayouts: [String: WindowMetadata] {
+        var layouts: [String: WindowMetadata] = [:]
+        for state in resourceStates {
+            guard case .application(let bundleID, _) = state.target, let metadata = state.windowMetadata else { continue }
+            layouts[bundleID.lowercased()] = metadata
+        }
+        return layouts
+    }
+
     /// The resource list this snapshot describes, ready to replace the
     /// workspace's current list. Resource identifiers are kept where
     /// possible so restored items match the ones they replace.
-    public func makeResources(at date: Date = Date()) -> [WorkspaceResource] {
+    public func makeResources(at date: Date = Date(), existingGroupIDs: Set<UUID> = []) -> [WorkspaceResource] {
         var usedIDs: Set<UUID> = []
         return resourceStates
             .sorted { $0.order < $1.order }
@@ -81,6 +93,7 @@ extension WorkspaceSnapshot {
                 return WorkspaceResource(
                     id: id,
                     workspaceID: workspaceID,
+                    groupID: state.groupID.flatMap { existingGroupIDs.contains($0) ? $0 : nil },
                     displayName: state.displayName,
                     target: state.target,
                     preferredApplicationBundleID: state.preferredApplicationBundleID,
@@ -103,6 +116,8 @@ public struct SnapshotResourceState: Identifiable, Codable, Sendable, Hashable {
     public var order: Int
     public var preferredApplicationBundleID: String?
     public var note: String?
+    /// RS-007: restored only if the group still exists.
+    public var groupID: UUID?
 
     public var windowMetadata: WindowMetadata?
 
@@ -115,6 +130,7 @@ public struct SnapshotResourceState: Identifiable, Codable, Sendable, Hashable {
         order: Int,
         preferredApplicationBundleID: String? = nil,
         note: String? = nil,
+        groupID: UUID? = nil,
         windowMetadata: WindowMetadata? = nil
     ) {
         self.id = id
@@ -125,6 +141,7 @@ public struct SnapshotResourceState: Identifiable, Codable, Sendable, Hashable {
         self.order = order
         self.preferredApplicationBundleID = preferredApplicationBundleID
         self.note = note
+        self.groupID = groupID
         self.windowMetadata = windowMetadata
     }
 }

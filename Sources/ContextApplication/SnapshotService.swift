@@ -9,28 +9,56 @@ public struct SnapshotService: Sendable {
 
     private let workspaces: any WorkspaceRepository
     private let snapshots: any SnapshotRepository
+    private let windows: (any WindowLayoutService)?
     private let now: @Sendable () -> Date
 
     public init(
         workspaces: any WorkspaceRepository,
         snapshots: any SnapshotRepository,
+        windows: (any WindowLayoutService)? = nil,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.workspaces = workspaces
         self.snapshots = snapshots
+        self.windows = windows
         self.now = now
+    }
+
+    /// The window positions from the newest snapshot that has any.
+    public func latestWindowLayouts(workspaceID: UUID) async throws -> [String: WindowMetadata] {
+        try await snapshots.fetchSnapshots(workspaceID: workspaceID)
+            .lazy.map(\.windowLayouts).first { !$0.isEmpty } ?? [:]
+    }
+
+    /// CP-007: adds window positions for running applications, when the
+    /// window service is available.
+    private func withWindowPositions(_ snapshot: WorkspaceSnapshot) async -> WorkspaceSnapshot {
+        guard let windows, await windows.isAvailable() else { return snapshot }
+        let bundleIDs = snapshot.resourceStates.compactMap { state -> String? in
+            if case .application(let bundleID, _) = state.target { return bundleID }
+            return nil
+        }
+        let layout = await windows.captureLayout(bundleIDs: bundleIDs)
+        var copy = snapshot
+        for index in copy.resourceStates.indices {
+            if case .application(let bundleID, _) = copy.resourceStates[index].target {
+                copy.resourceStates[index].windowMetadata = layout[bundleID.lowercased()]
+            }
+        }
+        return copy
     }
 
     public func snapshots(workspaceID: UUID) async throws -> [WorkspaceSnapshot] {
         try await snapshots.fetchSnapshots(workspaceID: workspaceID)
     }
 
-    /// CP-001, CP-003.
+    /// CP-001, CP-003, CP-007.
     @discardableResult
-    public func capture(workspaceID: UUID, name: String) async throws -> WorkspaceSnapshot {
+    public func capture(workspaceID: UUID, name: String, includeWindows: Bool = false) async throws -> WorkspaceSnapshot {
         guard try await workspaces.fetchWorkspace(id: workspaceID) != nil else { throw RepositoryError.notFound }
         let resources = try await workspaces.fetchResources(workspaceID: workspaceID)
-        let snapshot = try WorkspaceSnapshot.capture(name: name, workspaceID: workspaceID, resources: resources, at: now())
+        var snapshot = try WorkspaceSnapshot.capture(name: name, workspaceID: workspaceID, resources: resources, at: now())
+        if includeWindows { snapshot = await withWindowPositions(snapshot) }
         try await snapshots.saveSnapshot(snapshot)
         try await pruneSnapshots(workspaceID: workspaceID, keeping: nil)
         return snapshot
@@ -45,13 +73,15 @@ public struct SnapshotService: Sendable {
         let captured = try WorkspaceSnapshot.capture(
             name: existing.name, workspaceID: existing.workspaceID, resources: resources, at: now()
         )
-        let updated = WorkspaceSnapshot(
+        var updated = WorkspaceSnapshot(
             id: existing.id,
             workspaceID: existing.workspaceID,
             name: existing.name,
             createdAt: captured.createdAt,
             resourceStates: captured.resourceStates
         )
+        // A snapshot that had window positions keeps recording them.
+        if !existing.windowLayouts.isEmpty { updated = await withWindowPositions(updated) }
         try await snapshots.saveSnapshot(updated)
         return updated
     }
@@ -88,7 +118,8 @@ public struct SnapshotService: Sendable {
         )
         try await snapshots.saveSnapshot(backup)
 
-        let restored = snapshot.makeResources(at: now())
+        let groupIDs = Set(try await workspaces.fetchGroups(workspaceID: snapshot.workspaceID).map(\.id))
+        let restored = snapshot.makeResources(at: now(), existingGroupIDs: groupIDs)
         try await workspaces.replaceResources(restored, workspaceID: snapshot.workspaceID)
         try await pruneSnapshots(workspaceID: snapshot.workspaceID, keeping: snapshot.id)
         return RestoreResult(resources: restored, backup: backup)
