@@ -117,7 +117,7 @@ activate directly in **Settings → Activation**.
 
 ## Requirements
 
-- macOS 15 or later (provisional minimum)
+- macOS 15 or later, on Apple silicon or Intel
 - Xcode 16 or later. The scripts use `/Applications/Xcode.app` through
   `DEVELOPER_DIR`, so `xcode-select` can stay pointed at the Command Line Tools.
 
@@ -127,7 +127,8 @@ activate directly in **Settings → Activation**.
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 
 swift test                          # unit and integration tests
-scripts/build-app.sh                # sandboxed build/Context.app (release)
+scripts/build-app.sh                # sandboxed build/Context.app (release, this Mac's architecture)
+UNIVERSAL=1 scripts/build-app.sh    # Apple silicon and Intel
 open build/Context.app
 
 # Development: unsandboxed, with a throwaway database and sample workspaces
@@ -145,10 +146,15 @@ CONTEXT_CAPTURE_SCREENSHOTS=docs/screenshots \
 swift run Context --seed-sample-data
 ```
 
-The sandboxed app stores its database in
-`~/Library/Containers/com.example.Context/Data/Library/Application Support/Context/`.
-Change the placeholder bundle identifier in `Support/Info.plist` before
-distributing.
+The sandboxed app (`io.github.co-np.context`) stores its database in
+`~/Library/Containers/io.github.co-np.context/Data/Library/Application Support/Context/`.
+
+## Releasing
+
+Releases are signed with `scripts/release.sh`: `appstore` for the Mac App
+Store, or `developer-id` for a notarized direct download. Both build a
+universal app. See [docs/RELEASING.md](docs/RELEASING.md) for the decisions
+and the one-time setup.
 
 ## Layout
 
